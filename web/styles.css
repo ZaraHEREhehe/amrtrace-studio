@@ -3967,4 +3967,135 @@ section.card:has(> #equivalence-detail) > .section-heading {
   padding-right: 0;
   padding-left: 0;
 }
+
 
+/* the sidebar scrolls quietly: a dark, slim bar instead of a light strip that makes the screen look as if it ends there */
+.nav-stack {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+/* a record inside a field list stacks its labels above its values, and long ids shorten instead of spilling out of the box */
+.definition-list .value-list > li > .value-fields {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  overflow: hidden;
+}
+
+.definition-list .value-list > li > .value-fields > dt {
+  margin-top: 8px;
+}
+
+.definition-list .value-list > li > .value-fields > dt:first-child {
+  margin-top: 0;
+}
+
+.value-id {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+/* small windows: the menu button only exists on phones */
+.menu-toggle {
+  display: none;
+}
+
+@media (max-width: 760px) {
+  .sidebar {
+    flex: none;
+    overflow: visible;
+  }
+
+  .brand {
+    flex-direction: row;
+    justify-content: space-between;
+    padding: 10px 14px;
+  }
+
+  .brand-logo {
+    max-width: 128px;
+  }
+
+  .sidebar-expand,
+  .sidebar-collapse-row,
+  .sidebar-foot {
+    display: none;
+  }
+
+  .menu-toggle {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    border-radius: 8px;
+    background: transparent;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .nav-stack {
+    display: none;
+    padding: 4px 0 10px;
+  }
+
+  .menu-open .nav-stack {
+    display: block;
+    max-height: 70vh;
+    overflow-y: auto;
+  }
+
+  .nav-group-label {
+    display: block;
+  }
+
+  .nav-button {
+    width: 100%;
+  }
+
+  .tab-bar {
+    flex-wrap: wrap;
+  }
+
+  .tab-list {
+    width: 100%;
+  }
+
+  .tab-button {
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+
+  .tab-bar-action {
+    margin: 0 6px 6px;
+  }
+
+  .assistant-launcher {
+    right: 14px;
+    bottom: 14px;
+    width: 46px;
+    height: 46px;
+  }
+}
+
+/* wide windows: only the content area scrolls, never the page or the sidebar behind it */
+@media (min-width: 761px) {
+  html,
+  body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .app-shell {
+    overflow: clip;
+  }
+
+  .workspace {
+    overscroll-behavior: contain;
+  }
+}

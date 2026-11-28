@@ -39,13 +39,39 @@ if (shell && toggles.length) {
     }
   }
 
-  apply(remembered());
+  // phones get a menu button instead, and middling windows start with icons only so the page keeps its room
+  const phone = window.matchMedia("(max-width: 760px)");
+  const middling = window.matchMedia("(min-width: 761px) and (max-width: 1000px)");
+  const menu = document.querySelector(".menu-toggle");
+
+  function setMenu(open) {
+    shell.classList.toggle("menu-open", open);
+    menu?.setAttribute("aria-expanded", String(open));
+  }
+
+  function fit() {
+    setMenu(false);
+    apply(phone.matches ? false : middling.matches ? true : remembered());
+  }
+
+  fit();
+  phone.addEventListener("change", fit);
+  middling.addEventListener("change", fit);
+
+  menu?.addEventListener("click", () => setMenu(!shell.classList.contains("menu-open")));
+
+  // choosing a page closes the phone menu
+  for (const item of document.querySelectorAll(".nav-button")) {
+    item.addEventListener("click", () => setMenu(false));
+  }
 
   for (const toggle of toggles) {
     toggle.addEventListener("click", () => {
       const collapsed = !shell.classList.contains("sidebar-collapsed");
       apply(collapsed);
-      remember(collapsed);
+
+      // only a wide window remembers the choice
+      if (!middling.matches) remember(collapsed);
     });
   }
 }
