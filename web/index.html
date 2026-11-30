@@ -96,52 +96,44 @@
           </header>
 
           <div id="dashboard-status" class="status" aria-live="polite" hidden></div>
-          <div id="dashboard-kpis" class="kpi-grid"></div>
+          <div id="dashboard-kpis" class="kpi-grid kpi-compact"></div>
 
-          <div class="grid-wide-narrow stack">
-            <section class="card">
-              <div class="section-heading compact">
-                <h3>Case state distribution</h3>
-              </div>
-              <div id="dashboard-states"></div>
-            </section>
-
-            <section class="card">
-              <div class="section-heading compact">
-                <h3>Discordance by antibiotic</h3>
-              </div>
-              <div id="dashboard-drugs"></div>
-            </section>
-          </div>
-
-          <!-- G-09: independent, read-only full-cohort release transition chart -->
-          <section class="card sankey-dashboard-card">
+          <section class="card dashboard-outcome">
             <div class="section-heading compact">
-              <h3>Release transitions</h3>
+              <h3>Latest release outcome</h3>
+              <span id="dashboard-outcome-note" class="muted"></span>
             </div>
-            <div id="dashboard-transitions"></div>
+            <div id="dashboard-outcome"></div>
           </section>
 
-          <div class="grid-wide-narrow stack">
-            <section class="card card-flush">
-              <div class="section-heading compact">
-                <h3>Recent workflow runs</h3>
-                <a class="button" href="#/runs">View all →</a>
-              </div>
-              <div id="dashboard-runs"></div>
-            </section>
+          <!-- the detail sits in folded sections, all closed until opened -->
+          <div class="card accordion dashboard-folds">
+            <details class="fold">
+              <summary class="section-heading compact"><h3>Case state distribution</h3><span id="dashboard-states-hint" class="fold-hint"></span></summary>
+              <div id="dashboard-states"></div>
+            </details>
 
-            <section class="card">
-              <div class="section-heading compact">
-                <h3>Quick actions</h3>
-              </div>
-              <div class="quick-actions">
-                <a class="button button-primary button-block" href="#/explorer">⊞ Explore cases</a>
-                <a class="button button-block" href="#/changes">⊛ View changes</a>
-                <a class="button button-block" href="#/runs">↺ Runs &amp; equivalence</a>
-              </div>
+            <details class="fold">
+              <summary class="section-heading compact"><h3>Discordance by antibiotic</h3><span id="dashboard-drugs-hint" class="fold-hint"></span></summary>
+              <div id="dashboard-drugs"></div>
+            </details>
+
+            <!-- G-09: independent, read-only full-cohort release transition chart -->
+            <details class="fold">
+              <summary class="section-heading compact"><h3>Release transitions</h3><span class="fold-hint">between two published releases</span></summary>
+              <div id="dashboard-transitions"></div>
+            </details>
+
+            <details class="fold">
+              <summary class="section-heading compact"><h3>Recent workflow runs</h3><span id="dashboard-runs-hint" class="fold-hint"></span></summary>
+              <div id="dashboard-runs"></div>
+              <p class="fold-link"><a class="button" href="#/runs">View all runs →</a></p>
+            </details>
+
+            <details class="fold">
+              <summary class="section-heading compact"><h3>Release details</h3><span id="dashboard-facts-hint" class="fold-hint"></span></summary>
               <div id="dashboard-facts" class="facts"></div>
-            </section>
+            </details>
           </div>
         </section>
 
