@@ -128,6 +128,8 @@ import { loadReleaseTransitionPanel } from "./release_transitions.mjs";
 import { renderInline, renderValue } from "./value_view.mjs";
 import { hoverTip, shortDrugName } from "./dashboard_tips.mjs";
 import { drugLabel } from "./drug_label.mjs";
+import { renderAblation, renderSelectedVsChanged } from "./selection_charts.mjs";
+import { ABLATION, ABLATION_NOTE, ABLATION_TOTAL } from "./ablation_data.mjs";
 
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -603,12 +605,42 @@ async function loadChanges() {
       const changes = await listChanges(100);
       renderChangeRows(changes);
       hideStatus(status);
+      void loadSelectedVsChanged();
     } catch (error) {
       setStatus(status, "error", errorText(error));
     }
   })();
 
   return changesLoaded;
+}
+
+
+// selected versus changed for every selective release, from the counts each published release stores
+async function loadSelectedVsChanged() {
+  const box = byId("changes-selected-chart");
+  const hint = byId("changes-chart-hint");
+
+  try {
+    const [releases, summary] = await Promise.all([listPublishedReleases(), getSummary()]);
+    const rows = releases
+      .filter((release) => release.change_id && Number.isFinite(release.states_written) && release.states_written < summary.total_cases)
+      .sort((a, b) => a.release_seq - b.release_seq)
+      .map((release) => ({ release: release.release_id, change: release.change_id, selected: release.states_written, changed: release.states_changed }));
+
+    renderSelectedVsChanged(box, rows, summary.total_cases);
+    hint.textContent = rows.length ? countHint(rows.length, "release") : "none yet";
+  } catch (error) {
+    box.replaceChildren(make("p", { className: "muted", text: errorText(error) }));
+  }
+}
+
+
+// the recorded ablation figures, drawn once when the runs page first opens
+let ablationDrawn = false;
+function drawAblation() {
+  if (ablationDrawn) return;
+  ablationDrawn = true;
+  renderAblation(byId("runs-ablation-chart"), ABLATION, ABLATION_TOTAL, ABLATION_NOTE);
 }
 
 
@@ -3152,6 +3184,7 @@ async function applyRoute() {
   }
 
   if (view === "runs") {
+    drawAblation();
     await loadRunPickers();
   }
 

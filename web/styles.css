@@ -4227,3 +4227,68 @@ section.card:has(> #equivalence-detail) > .section-heading {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* selected versus changed, and the selection ablation */
+.svc-list {
+  display: grid;
+  gap: 18px;
+}
+
+.svc-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  margin-bottom: 6px;
+}
+
+.svc-total {
+  margin-left: auto;
+  font-weight: 600;
+  color: var(--navy);
+  font-variant-numeric: tabular-nums;
+}
+
+.svc-note {
+  margin: 14px 0 0;
+}
+
+.abl-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.abl-group {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+.abl-title {
+  margin: 0;
+  letter-spacing: 0;
+  text-transform: none;
+  font-size: 13px;
+  color: var(--navy);
+}
+
+.mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.mini-table th,
+.mini-table td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .abl-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -17,6 +17,7 @@ from .release_identity import (
     validate_persisted_comparison,
 )
 from .schemas import ReleaseTriageView, TriagedStateView
+from .summary import STATE_CHANGED
 
 router = APIRouter(tags=["releases"])
 
@@ -27,16 +28,40 @@ class PublishedRelease(BaseModel):
     # I-27: SELECTIVE or EXHAUSTIVE for a change release published at a recorded level, else None
     verification_level: str | None = None
     verification_label: str = ""
+    # the change that made the release, and how many states it wrote and changed (None for a release with no states)
+    change_id: str | None = None
+    states_written: int | None = None
+    states_changed: int | None = None
+
+
+# how many states each release wrote, and how many of those changed, in one pass over the states
+def release_state_counts(conn: psycopg.Connection) -> dict[str, tuple[int, int]]:
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            """
+            SELECT release_id,
+                   count(*) AS written,
+                   count(*) FILTER (WHERE verification_status = %s) AS changed
+            FROM case_state
+            GROUP BY release_id
+            """,
+            (STATE_CHANGED,),
+        )
+        return {row["release_id"]: (row["written"], row["changed"]) for row in cur.fetchall()}
 
 
 @router.get("/releases", response_model=list[PublishedRelease])
 def published_releases(
     conn: psycopg.Connection = Depends(get_connection),
 ) -> list[PublishedRelease]:
+    counts = release_state_counts(conn)
     return [
         PublishedRelease(
             release_id=release.release_id,
             release_seq=release.release_seq,
+            change_id=getattr(release, "triggered_by_change_id", None),
+            states_written=counts.get(release.release_id, (None, None))[0],
+            states_changed=counts.get(release.release_id, (None, None))[1],
             verification_level=getattr(release, "verification_level", None),
             verification_label=verification_label(
                 getattr(release, "triggered_by_change_id", None), release.status,

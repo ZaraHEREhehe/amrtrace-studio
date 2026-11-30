@@ -22,6 +22,8 @@ def test_only_published_releases_are_returned(monkeypatch):
         ]
 
     monkeypatch.setattr(releases_api, "list_releases", fake_list_releases)
+    # R1 has no stored states in this fake, so its counts stay empty
+    monkeypatch.setattr(releases_api, "release_state_counts", lambda connection: {"R4": (158, 71)})
 
     def override_connection():
         yield fake_connection
@@ -36,16 +38,44 @@ def test_only_published_releases_are_returned(monkeypatch):
         # I-27: each release also says how it was verified; these fakes name no change, so they have no level
         assert response.json() == [
             {"release_id": "R1", "release_seq": 1, "verification_level": None,
-             "verification_label": "not a change release"},
+             "verification_label": "not a change release",
+             "change_id": None, "states_written": None, "states_changed": None},
             {"release_id": "R4", "release_seq": 4, "verification_level": None,
-             "verification_label": "not a change release"},
+             "verification_label": "not a change release",
+             "change_id": None, "states_written": 158, "states_changed": 71},
         ]
+    finally:
+        app.dependency_overrides.pop(get_connection, None)
+
+
+def test_release_carries_its_change_and_state_counts(monkeypatch):
+    fake_connection = object()
+    monkeypatch.setattr(
+        releases_api,
+        "list_releases",
+        lambda connection: [
+            SimpleNamespace(release_id="R8", release_seq=8, status="PUBLISHED", triggered_by_change_id="CHG-X"),
+        ],
+    )
+    monkeypatch.setattr(releases_api, "release_state_counts", lambda connection: {"R8": (158, 71)})
+
+    def override_connection():
+        yield fake_connection
+
+    app.dependency_overrides[get_connection] = override_connection
+
+    try:
+        with TestClient(app) as client:
+            row = client.get("/releases").json()[0]
+
+        assert (row["change_id"], row["states_written"], row["states_changed"]) == ("CHG-X", 158, 71)
     finally:
         app.dependency_overrides.pop(get_connection, None)
 
 
 def test_no_published_releases_returns_empty_list(monkeypatch):
     fake_connection = object()
+    monkeypatch.setattr(releases_api, "release_state_counts", lambda connection: {})
     monkeypatch.setattr(
         releases_api,
         "list_releases",
