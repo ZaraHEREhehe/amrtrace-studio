@@ -1,3 +1,4 @@
+import { renderTriageBar, renderStateShift } from "./workflow_charts.mjs";
 import {
   ApiError,
   createChange,
@@ -18,6 +19,7 @@ import {
   getRun,
   getRunEquivalence,
   getSummary,
+  requestJson,
   getSnapshotHash,
   snapshotHashFileText,
   getVerifiedExportJson,
@@ -128,6 +130,8 @@ import { loadReleaseTransitionPanel } from "./release_transitions.mjs";
 import { renderInline, renderValue } from "./value_view.mjs";
 import { hoverTip, shortDrugName } from "./dashboard_tips.mjs";
 import { drugLabel } from "./drug_label.mjs";
+import { renderAblation, renderSelectedVsChanged } from "./selection_charts.mjs";
+import { ABLATION, ABLATION_NOTE, ABLATION_TOTAL } from "./ablation_data.mjs";
 
 
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -603,12 +607,42 @@ async function loadChanges() {
       const changes = await listChanges(100);
       renderChangeRows(changes);
       hideStatus(status);
+      void loadSelectedVsChanged();
     } catch (error) {
       setStatus(status, "error", errorText(error));
     }
   })();
 
   return changesLoaded;
+}
+
+
+// selected versus changed for every selective release, from the counts each published release stores
+async function loadSelectedVsChanged() {
+  const box = byId("changes-selected-chart");
+  const hint = byId("changes-chart-hint");
+
+  try {
+    const [releases, summary] = await Promise.all([listPublishedReleases(), getSummary()]);
+    const rows = releases
+      .filter((release) => release.change_id && Number.isFinite(release.states_written) && release.states_written < summary.total_cases)
+      .sort((a, b) => a.release_seq - b.release_seq)
+      .map((release) => ({ release: release.release_id, change: release.change_id, selected: release.states_written, changed: release.states_changed }));
+
+    renderSelectedVsChanged(box, rows, summary.total_cases);
+    hint.textContent = rows.length ? countHint(rows.length, "release") : "none yet";
+  } catch (error) {
+    box.replaceChildren(make("p", { className: "muted", text: errorText(error) }));
+  }
+}
+
+
+// the recorded ablation figures, drawn once when the runs page first opens
+let ablationDrawn = false;
+function drawAblation() {
+  if (ablationDrawn) return;
+  ablationDrawn = true;
+  renderAblation(byId("runs-ablation-chart"), ABLATION, ABLATION_TOTAL, ABLATION_NOTE);
 }
 
 
@@ -1928,6 +1962,10 @@ function renderDossierOverview(dossier, history = []) {
   header.append(titleBlock, actions);
   container.append(header);
 
+  const shift = make("div", { className: "dossier-shift", attributes: { id: "dossier-shift" } });
+  renderStateShift(shift, { previous: timeline.previous, current, change: current?.triggered_by_change_id, stateBadge });
+  container.append(shift);
+
   // state transition: the last earlier published state that differs, the change that moved it, and the state now
   const transition = make("div", { className: "transition" });
   const previousBox = make("div", { className: "transition-box transition-previous" });
@@ -3152,6 +3190,7 @@ async function applyRoute() {
   }
 
   if (view === "runs") {
+    drawAblation();
     await loadRunPickers();
   }
 
@@ -3382,20 +3421,94 @@ function kpiCard(label, value, detail, tone = "") {
 }
 
 
+// one labelled bar; its width is the share of the whole, with a sliver kept so a tiny part still shows
+function outcomeLine(label, value, part, whole, tone) {
+  const line = make("div", { className: "outcome-line" });
+  const track = make("div", { className: "outcome-track", attributes: { role: "img", "aria-label": `${label}: ${value}` } });
+  const fill = make("span", { className: `outcome-fill ${tone}` });
+  fill.style.width = `${Math.max(whole ? (part / whole) * 100 : 0, part ? 0.6 : 0)}%`;
+  track.append(fill);
+  line.append(make("span", { className: "outcome-label", text: label }), make("span", { className: "outcome-value", text: value }), track);
+  return line;
+}
+
+// the latest release in plain bars: how few cases were re-evaluated, and how many of those changed state
+function renderOutcome(summary) {
+  const box = byId("dashboard-outcome");
+  const note = byId("dashboard-outcome-note");
+  clear(box);
+
+  const latest = summary.latest_release;
+  if (!latest) {
+    note.textContent = "";
+    box.append(make("p", { className: "muted", text: "No published release yet." }));
+    return;
+  }
+
+  const total = summary.total_cases;
+  const checked = latest.states_written;
+  const changed = latest.states_changed;
+  const kept = Math.max(0, checked - changed);
+  note.textContent = `${latest.release_id} · ${latest.triggered_by_change_id ?? "baseline"}`;
+
+  const split = make("div", { className: "outcome-track outcome-split", attributes: { role: "img", "aria-label": `${formatCount(changed)} changed state, ${formatCount(kept)} kept their state` } });
+  for (const [count, tone] of [[changed, "outcome-changed"], [kept, "outcome-kept"]]) {
+    if (!count) continue;
+    const part = make("span", { className: `outcome-fill ${tone}` });
+    part.style.flex = String(count);
+    split.append(part);
+  }
+
+  const legend = make("div", { className: "outcome-legend" });
+  for (const [count, word, tone] of [[changed, "changed state", "outcome-changed"], [kept, "kept their state", "outcome-kept"]]) {
+    const item = make("span", { className: "outcome-key" });
+    item.append(make("span", { className: `legend-dot ${tone}` }), make("strong", { text: formatCount(count) }), ` ${word}`);
+    legend.append(item);
+  }
+
+  const actions = make("div", { className: "outcome-actions" });
+  actions.append(
+    make("a", { className: "button button-primary", text: "Explore cases", attributes: { href: "#/explorer" } }),
+    make("a", { className: "button", text: "View changes", attributes: { href: "#/changes" } }),
+    make("a", { className: "button", text: "Runs & equivalence", attributes: { href: "#/runs" } }),
+  );
+
+  // the same numbers as text, closed until opened
+  const exact = make("details", { className: "reason-more" });
+  exact.append(
+    make("summary", { text: "Exact values" }),
+    definitionList({
+      "All cases": formatCount(total),
+      "Re-evaluated in this release": `${formatCount(checked)} (${formatShare(checked, total)})`,
+      "Changed state": formatCount(changed),
+      "Kept their state": formatCount(kept),
+    }),
+  );
+
+  box.append(
+    make("div", { className: "outcome-bars" }),
+    make("p", { className: "outcome-sub", text: `Of the ${formatCount(checked)} re-evaluated` }),
+    split,
+    legend,
+    actions,
+    exact,
+  );
+  box.firstChild.append(
+    outcomeLine("All cases", formatCount(total), total, total, "outcome-all"),
+    outcomeLine("Re-evaluated in this release", `${formatCount(checked)} · ${formatShare(checked, total)}`, checked, total, "outcome-run"),
+  );
+}
+
+
 function renderDashboard(summary, runs) {
   const latest = summary.latest_release;
+  renderOutcome(summary);
   const unresolved = summary.state_counts.find((row) => row.state_code === "UNRESOLVED")?.count ?? 0;
 
   const kpis = byId("dashboard-kpis");
   clear(kpis);
   kpis.append(
     kpiCard("Total cases", formatCount(summary.total_cases), `${summary.drugs.length} ${summary.drugs.length === 1 ? "antibiotic" : "antibiotics"} · ${formatCount(summary.cases_with_state)} with a published state`),
-    kpiCard(
-      "Changed in last release",
-      formatCount(latest?.states_changed),
-      latest ? `${latest.release_id} · ${latest.triggered_by_change_id ?? "baseline"} · ${formatCount(latest.states_written)} re-evaluated` : "No published release yet",
-      "kpi-teal",
-    ),
     kpiCard("Unresolved", formatCount(unresolved), `${formatShare(unresolved, summary.cases_with_state)} of cases with a state`, "kpi-indigo"),
     kpiCard("Labels changed", formatCount(summary.labels_changed_cases), "Cases whose label came from a breakpoint, not the lab", "kpi-amber"),
   );
@@ -3432,6 +3545,7 @@ function renderDashboard(summary, runs) {
     legend.append(row);
   }
   states.append(bar, legend);
+  byId("dashboard-states-hint").textContent = `${formatShare(unresolved, summary.cases_with_state)} unresolved`;
 
   // per-drug bars: the share of each drug's cases that are currently discordant
   const drugs = byId("dashboard-drugs");
@@ -3455,6 +3569,8 @@ function renderDashboard(summary, runs) {
     chart.append(row);
   }
   drugs.append(chart);
+  const worst = [...summary.drugs].sort((a, b) => (b.total ? b.discordant / b.total : 0) - (a.total ? a.discordant / a.total : 0))[0];
+  byId("dashboard-drugs-hint").textContent = worst ? `highest: ${shortDrugName(worst.antibiotic)}, ${formatShare(worst.discordant, worst.total)}` : "";
 
   // the latest runs, newest first, each linking to its result
   const runBox = byId("dashboard-runs");
@@ -3475,8 +3591,11 @@ function renderDashboard(summary, runs) {
     ),
   );
 
+  byId("dashboard-runs-hint").textContent = runs.length ? `${countHint(Math.min(runs.length, 6), "latest run")}` : "none yet";
+
   const facts = byId("dashboard-facts");
   clear(facts);
+  byId("dashboard-facts-hint").textContent = latest ? `${latest.release_id} · ${humanDate(latest.created_at)}` : "";
   facts.append(
     definitionList({
       "Latest release": latest?.release_id ?? "—",
@@ -3773,6 +3892,7 @@ async function loadReviewQueue(filters, offset = 0) {
   const results = byId("review-queue-results");
   const pager = byId("review-queue-pager");
   setStatus(status, "loading", "Loading unverified cases…");
+  void loadTriageBar();
 
   await fillReviewQueueDrugs();
   if (token !== reviewQueueRequestToken) return;
@@ -3959,6 +4079,24 @@ async function submitQueueReview(event) {
     setStatus(status, "error", errorText(error));
   } finally {
     submit.disabled = false;
+  }
+}
+
+// the triage bar counts the latest release's cases by tier; a part opens the queue on that tier
+async function loadTriageBar() {
+  const holder = byId("review-queue-triage");
+  try {
+    const summary = await getSummary();
+    const id = summary.latest_release?.release_id;
+    if (!id) return renderTriageBar(holder, {}, () => {});
+    const triage = await requestJson(`/releases/${encodeURIComponent(id)}/triage?limit=1`);
+    renderTriageBar(holder, triage.tier_counts, (tier) => {
+      byId("review-queue-tier").value = tier;
+      byId("review-queue-sort").value = "triage";
+      byId("review-queue-filters").requestSubmit();
+    });
+  } catch {
+    holder.replaceChildren();
   }
 }
 
