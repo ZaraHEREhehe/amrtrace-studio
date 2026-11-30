@@ -4292,3 +4292,19 @@ section.card:has(> #equivalence-detail) > .section-heading {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* pipeline strip, triage bar and dossier state shift */
+.triage-bar { display: flex; gap: 2px; height: 14px; }
+.triage-seg { flex-basis: 0; min-width: 6px; border: 0; padding: 0; cursor: pointer; border-radius: 3px; }
+.triage-seg:focus-visible, .triage-item:focus-visible { outline: 2px solid #0b3a5b; outline-offset: 2px; }
+.tier-1 { background: #0b3a5b; }
+.tier-2 { background: #0f7a8a; }
+.tier-3 { background: #7c8fa3; }
+.tier-4 { background: #c3ced9; }
+.triage-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 10px; }
+.triage-item { display: inline-flex; align-items: center; gap: 8px; background: none; border: 0; padding: 2px 0; font: inherit; cursor: pointer; color: inherit; }
+.dossier-shift { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0 0 14px; padding: 10px 14px; border: 1px solid var(--border); border-left: 4px solid #0f7a8a; border-radius: 8px; background: var(--surface, #fff); }
+.shift-part { display: flex; align-items: center; gap: 8px; }
+.shift-arrow { color: #7c8fa3; font-weight: 600; }
+.shift-change { margin-left: auto; }
+@media (max-width: 760px) { .shift-change { margin-left: 0; width: 100%; } }

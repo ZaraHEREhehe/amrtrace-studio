@@ -1,3 +1,4 @@
+import { renderTriageBar, renderStateShift } from "./workflow_charts.mjs";
 import {
   ApiError,
   createChange,
@@ -18,6 +19,7 @@ import {
   getRun,
   getRunEquivalence,
   getSummary,
+  requestJson,
   getSnapshotHash,
   snapshotHashFileText,
   getVerifiedExportJson,
@@ -1960,6 +1962,10 @@ function renderDossierOverview(dossier, history = []) {
   header.append(titleBlock, actions);
   container.append(header);
 
+  const shift = make("div", { className: "dossier-shift", attributes: { id: "dossier-shift" } });
+  renderStateShift(shift, { previous: timeline.previous, current, change: current?.triggered_by_change_id, stateBadge });
+  container.append(shift);
+
   // state transition: the last earlier published state that differs, the change that moved it, and the state now
   const transition = make("div", { className: "transition" });
   const previousBox = make("div", { className: "transition-box transition-previous" });
@@ -3886,6 +3892,7 @@ async function loadReviewQueue(filters, offset = 0) {
   const results = byId("review-queue-results");
   const pager = byId("review-queue-pager");
   setStatus(status, "loading", "Loading unverified cases…");
+  void loadTriageBar();
 
   await fillReviewQueueDrugs();
   if (token !== reviewQueueRequestToken) return;
@@ -4072,6 +4079,24 @@ async function submitQueueReview(event) {
     setStatus(status, "error", errorText(error));
   } finally {
     submit.disabled = false;
+  }
+}
+
+// the triage bar counts the latest release's cases by tier; a part opens the queue on that tier
+async function loadTriageBar() {
+  const holder = byId("review-queue-triage");
+  try {
+    const summary = await getSummary();
+    const id = summary.latest_release?.release_id;
+    if (!id) return renderTriageBar(holder, {}, () => {});
+    const triage = await requestJson(`/releases/${encodeURIComponent(id)}/triage?limit=1`);
+    renderTriageBar(holder, triage.tier_counts, (tier) => {
+      byId("review-queue-tier").value = tier;
+      byId("review-queue-sort").value = "triage";
+      byId("review-queue-filters").requestSubmit();
+    });
+  } catch {
+    holder.replaceChildren();
   }
 }
 
