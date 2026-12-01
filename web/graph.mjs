@@ -8,7 +8,7 @@ const GAP_Y = 22;
 const LANE_GAP = 44;
 const WIDTH = 1040;
 const PAD_X = 30;
-const TOP = 30;
+const TOP = 10;
 const MAX_COLS = Math.floor((WIDTH - 2 * PAD_X + GAP_X) / (NODE_W + GAP_X));
 
 // what each kind of node is called and how it is coloured, matching the prototype's legend
@@ -115,12 +115,79 @@ function edgePath(source, target) {
 }
 
 
-export function buildGraphModel(subgraph) {
+// a type with several nodes shows as one box until it is opened
+function groupNodes(nodes, expanded) {
+  const byType = new Map();
+  for (const node of nodes) {
+    byType.set(node.node_type, [...(byType.get(node.node_type) ?? []), node]);
+  }
+
+  const shown = [];
+  const groupOf = new Map();
+  for (const [type, members] of byType) {
+    if (members.length < 2 || expanded.has(type)) {
+      shown.push(...members);
+      continue;
+    }
+
+    const key = `group:${type}`;
+    shown.push({
+      key,
+      node_type: type,
+      node_id: type.replaceAll("_", " "),
+      node_version: null,
+      group: true,
+      members,
+      count: members.length,
+    });
+    for (const member of members) {
+      groupOf.set(member.key, key);
+    }
+  }
+
+  return { shown, groupOf };
+}
+
+
+// the same links between two boxes count once, with how many there were
+function joinEdges(edges, groupOf) {
+  const joined = new Map();
+  for (const edge of edges) {
+    const source = groupOf.get(edge.source) ?? edge.source;
+    const target = groupOf.get(edge.target) ?? edge.target;
+    if (source === target) {
+      continue;
+    }
+
+    const id = [source, target, edge.dep_type, edge.edge_type].join("|");
+    const found = joined.get(id);
+    if (found) {
+      found.count += 1;
+    } else {
+      joined.set(id, { ...edge, source, target, count: 1 });
+    }
+  }
+  return [...joined.values()];
+}
+
+
+// types that have several nodes, so they can be grouped or opened
+export function groupableTypes(subgraph) {
+  const counts = new Map();
+  for (const node of subgraph?.nodes ?? []) {
+    counts.set(node.node_type, (counts.get(node.node_type) ?? 0) + 1);
+  }
+  return [...counts].filter(([, count]) => count > 1).map(([type]) => type);
+}
+
+
+export function buildGraphModel(subgraph, expanded = new Set()) {
   if (!subgraph || !Array.isArray(subgraph.nodes) || !Array.isArray(subgraph.edges)) {
     throw new TypeError("Dependency subgraph must contain nodes and edges arrays");
   }
 
-  const ordered = [...subgraph.nodes].sort(nodeOrder);
+  const { shown, groupOf } = groupNodes(subgraph.nodes, expanded);
+  const ordered = [...shown].sort(nodeOrder);
   const positioned = [];
   const lanes = [];
   let y = TOP + NODE_H / 2;
@@ -144,8 +211,8 @@ export function buildGraphModel(subgraph) {
           ...node,
           x: firstX + index * (NODE_W + GAP_X),
           y,
-          label: nodeLabel(node),
-          subtitle: nodeSubtitle(node),
+          label: node.group ? node.node_id : nodeLabel(node),
+          subtitle: node.group ? `${node.count} nodes · select to open` : nodeSubtitle(node),
           kind: nodeKind(node.node_type),
         });
       });
@@ -158,7 +225,7 @@ export function buildGraphModel(subgraph) {
 
   const nodeByKey = new Map(positioned.map((node) => [node.key, node]));
 
-  const edges = [...subgraph.edges]
+  const edges = joinEdges(subgraph.edges, groupOf)
     .sort(edgeOrder)
     .map((edge) => ({
       ...edge,
@@ -189,5 +256,6 @@ export function formatNodeDetails(node) {
 
 
 export function formatEdgeLabel(edge) {
-  return [edge.dep_type, edge.edge_type].filter(Boolean).join(" · ");
+  const label = [edge.dep_type, edge.edge_type].filter(Boolean).join(" · ");
+  return edge.count > 1 ? `${label} (${edge.count} links)` : label;
 }

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from psycopg.rows import dict_row
 import psycopg
 
+from amrtrace.evaluator.constants import NODE_AST_EVIDENCE
 from amrtrace.ledger.errors import ReleaseNotFound
 from amrtrace.ledger.releases import get_release
 
@@ -96,6 +97,11 @@ class TransitionCase(BaseModel):
     antibiotic: str
     before_state: str
     after_state: str
+    # the evidence behind the case in the later release, so a list reads without opening each dossier
+    phenotype_state: str | None = None
+    genotype_state: str | None = None
+    mic: float | None = None
+    measurement_sign: str | None = None
 
 
 class TransitionCasesPage(BaseModel):
@@ -107,6 +113,23 @@ class TransitionCasesPage(BaseModel):
     offset: int
     has_more: bool
     items: list[TransitionCase]
+
+
+# the latest published state of a case at or before the later release; one correlated lookup per column
+def _after_state_column(column: str) -> str:
+    return f"""(SELECT cs.{column} FROM case_state cs
+        JOIN release r ON r.release_id = cs.release_id
+        WHERE cs.case_id = p.case_id AND r.status = 'PUBLISHED' AND r.release_seq <= %(after_seq)s
+        ORDER BY r.release_seq DESC, cs.state_id DESC LIMIT 1)"""
+
+
+# the first lab measurement that state was built from (a case can cite more than one)
+def _after_measurement_column(column: str) -> str:
+    return f"""(SELECT a.{column} FROM dependency d
+        JOIN ast_evidence a ON a.ast_evidence_id = d.node_id
+        WHERE d.case_id = p.case_id AND d.node_type = %(ast_node)s
+          AND d.release_id = {_after_state_column("release_id")}
+        ORDER BY a.ast_evidence_id LIMIT 1)"""
 
 
 def _pair(conn: psycopg.Connection, before: str, after: str):
@@ -194,14 +217,19 @@ def release_transition_cases(
         raise ApiError(422, "invalid_transition_state", "Expected one of the five case-state codes")
     older, newer = _pair(conn, before, after)
     params = {**_args(older, newer, antibiotic), "from_state": from_state,
-              "to_state": to_state, "limit_plus_one": limit + 1, "offset": offset}
+              "to_state": to_state, "limit_plus_one": limit + 1, "offset": offset,
+              "ast_node": NODE_AST_EVIDENCE}
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             PAIRED_STATES_SQL + """
-            SELECT case_id, target_acc, antibiotic, before_state, after_state
-            FROM paired
-            WHERE before_state = %(from_state)s AND after_state = %(to_state)s
-            ORDER BY case_id LIMIT %(limit_plus_one)s OFFSET %(offset)s
+            SELECT p.case_id, p.target_acc, p.antibiotic, p.before_state, p.after_state,
+                   """ + _after_state_column("phenotype_state") + """ AS phenotype_state,
+                   """ + _after_state_column("genotype_state") + """ AS genotype_state,
+                   """ + _after_measurement_column("mic") + """ AS mic,
+                   """ + _after_measurement_column("measurement_sign") + """ AS measurement_sign
+            FROM paired p
+            WHERE p.before_state = %(from_state)s AND p.after_state = %(to_state)s
+            ORDER BY p.case_id LIMIT %(limit_plus_one)s OFFSET %(offset)s
             """,
             params,
         )

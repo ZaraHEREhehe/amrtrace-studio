@@ -98,12 +98,21 @@
           <div id="dashboard-status" class="status" aria-live="polite" hidden></div>
           <div id="dashboard-kpis" class="kpi-grid kpi-compact"></div>
 
-          <section class="card dashboard-outcome">
+          <!-- the two views that open the page: where lab and genetic evidence agree, and what changed between releases -->
+          <section class="card dashboard-front">
             <div class="section-heading compact">
-              <h3>Latest release outcome</h3>
-              <span id="dashboard-outcome-note" class="muted"></span>
+              <h3>Lab result against genetic evidence</h3>
+              <span id="dashboard-evidence-hint" class="muted"></span>
             </div>
-            <div id="dashboard-outcome"></div>
+            <div id="dashboard-evidence"></div>
+          </section>
+
+          <section class="card dashboard-front">
+            <div class="section-heading compact">
+              <h3>Release transitions</h3>
+              <span class="muted">cases that changed state between two published releases</span>
+            </div>
+            <div id="dashboard-transitions"></div>
           </section>
 
           <!-- the detail sits in folded sections, all closed until opened -->
@@ -116,12 +125,6 @@
             <details class="fold">
               <summary class="section-heading compact"><h3>Discordance by antibiotic</h3><span id="dashboard-drugs-hint" class="fold-hint"></span></summary>
               <div id="dashboard-drugs"></div>
-            </details>
-
-            <!-- G-09: independent, read-only full-cohort release transition chart -->
-            <details class="fold">
-              <summary class="section-heading compact"><h3>Release transitions</h3><span class="fold-hint">between two published releases</span></summary>
-              <div id="dashboard-transitions"></div>
             </details>
 
             <details class="fold">
@@ -348,12 +351,43 @@
               <button class="tab-button" type="button" role="tab" id="dossier-tab-history" data-dossier-tab="history" aria-controls="dossier-panel-history" aria-selected="false">History</button>
               <button class="tab-button" type="button" role="tab" id="dossier-tab-compare" data-dossier-tab="compare" aria-controls="dossier-panel-compare" aria-selected="false">Compare</button>
               <button class="tab-button" type="button" role="tab" id="dossier-tab-review" data-dossier-tab="review" aria-controls="dossier-panel-review" aria-selected="false">Review</button>
-              <button class="tab-button" type="button" role="tab" id="dossier-tab-copilot" data-dossier-tab="copilot" aria-controls="dossier-panel-copilot" aria-selected="false">Summary</button>
             </div>
             <a class="button tab-bar-action" id="dossier-view-dependencies" href="#/dependencies" hidden>◈ View dependencies</a>
           </div>
 
           <div class="tab-panel" role="tabpanel" id="dossier-panel-overview" aria-labelledby="dossier-tab-overview" data-dossier-panel="overview">
+          <section class="card copilot-card" id="dossier-copilot-card" aria-labelledby="dossier-copilot-title" hidden>
+            <div class="copilot-head">
+              <span class="copilot-mark" aria-hidden="true">✦</span>
+              <h3 id="dossier-copilot-title">Summary</h3>
+              <span id="dossier-copilot-tag" class="ai-tag">AI generated</span>
+              <div class="copilot-head-actions">
+                <button id="dossier-copilot-pin" class="button" type="button"
+                        title="Keep this summary on the case so other reviewers see it later. Reviewers and admins only.">Pin to case</button>
+              </div>
+            </div>
+
+            <div id="dossier-copilot-status" class="status" aria-live="polite" hidden></div>
+            <div id="dossier-copilot-body" class="copilot-body">
+              <div class="copilot-main">
+                <p id="dossier-copilot-headline" class="copilot-headline"></p>
+                <p id="dossier-copilot-story" class="copilot-story"></p>
+                <div id="dossier-copilot-followups" class="copilot-followups" aria-label="Follow-up questions"></div>
+              </div>
+              <div id="dossier-copilot-checks" class="copilot-checks" hidden>
+                <strong>Worth a look before you review</strong>
+                <ul id="dossier-copilot-check-list"></ul>
+              </div>
+            </div>
+            <button id="dossier-copilot-toggle" class="copilot-expander" type="button" aria-expanded="false"
+                    aria-controls="dossier-copilot">Show the full trace</button>
+            <div id="dossier-copilot" class="copilot-trace" hidden></div>
+            <div id="dossier-copilot-pins" class="copilot-pins" hidden>
+              <strong>Pinned by reviewers</strong>
+              <ul id="dossier-copilot-pin-list"></ul>
+            </div>
+
+          </section>
           <div id="dossier-overview">
             <div class="empty-state">
               Open a case from the Case explorer, or type one above, to see its current published state,
@@ -470,40 +504,6 @@
             </section>
           </div>
 
-          <div class="tab-panel" role="tabpanel" id="dossier-panel-copilot" aria-labelledby="dossier-tab-copilot" data-dossier-panel="copilot" hidden>
-          <section class="card copilot-card" aria-labelledby="dossier-copilot-title">
-            <div class="copilot-head">
-              <span class="copilot-mark" aria-hidden="true">✦</span>
-              <h3 id="dossier-copilot-title">Summary</h3>
-              <span id="dossier-copilot-tag" class="ai-tag">AI generated</span>
-              <div class="copilot-head-actions">
-                <button id="dossier-copilot-pin" class="button" type="button"
-                        title="Keep this summary on the case so other reviewers see it later. Reviewers and admins only.">Pin to case</button>
-              </div>
-            </div>
-
-            <div id="dossier-copilot-status" class="status" aria-live="polite" hidden></div>
-            <div id="dossier-copilot-body" class="copilot-body">
-              <div class="copilot-main">
-                <p id="dossier-copilot-headline" class="copilot-headline"></p>
-                <p id="dossier-copilot-story" class="copilot-story"></p>
-                <div id="dossier-copilot-followups" class="copilot-followups" aria-label="Follow-up questions"></div>
-              </div>
-              <div id="dossier-copilot-checks" class="copilot-checks" hidden>
-                <strong>Worth a look before you review</strong>
-                <ul id="dossier-copilot-check-list"></ul>
-              </div>
-            </div>
-            <button id="dossier-copilot-toggle" class="copilot-expander" type="button" aria-expanded="false"
-                    aria-controls="dossier-copilot">Show the full trace</button>
-            <div id="dossier-copilot" class="copilot-trace" hidden></div>
-            <div id="dossier-copilot-pins" class="copilot-pins" hidden>
-              <strong>Pinned by reviewers</strong>
-              <ul id="dossier-copilot-pin-list"></ul>
-            </div>
-
-          </section>
-          </div>
         </section>
 
         <!-- dependency view -->

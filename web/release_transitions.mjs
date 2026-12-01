@@ -6,6 +6,7 @@ import { routeHash } from './ids.mjs';
 import { drugLabel } from './drug_label.mjs';
 import { STATE_ORDER, stateMeta, formatCount, formatShare } from './view_meta.mjs';
 import { sankeyModel, countChanged } from './sankey_model.mjs';
+import { genotypeLabel, phenotypeLabel } from './evidence_heatmap.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 // Darker shades of the existing five state colors, used only for 1.8 px
@@ -32,6 +33,42 @@ function svg(tag, attributes = {}) {
   return node;
 }
 function label(code) { return stateMeta(code).label; }
+// an MIC with its measurement sign, so ">= 16" reads the way the lab reported it
+function micText(item) {
+  if (item.mic === null || item.mic === undefined) return '—';
+  const sign = item.measurement_sign && item.measurement_sign !== '==' ? `${item.measurement_sign} ` : '';
+  return `${sign}${item.mic}`;
+}
+// one row per case, with the evidence that explains why it sits in this route
+function caseTable(items) {
+  const wrap = el('div', 'table-wrap');
+  const table = el('table', 'sankey-case-table');
+  const head = el('tr');
+  for (const name of ['Accession', 'Antibiotic', 'MIC (µg/mL)', 'Lab result', 'Genetic evidence', 'Case state'])
+    head.append(el('th', null, name));
+  const thead = el('thead'); thead.append(head); table.append(thead);
+  const body = el('tbody');
+  for (const item of items) {
+    const row = el('tr');
+    // readable name first; the long technical case ID stays in the tooltip
+    const link = el('a', null, item.target_acc);
+    link.href = routeHash('dossier', item.case_id);
+    link.title = item.case_id;
+    const accession = el('td'); accession.append(link);
+    row.append(
+      accession,
+      el('td', null, drugLabel(item.antibiotic)),
+      el('td', null, micText(item)),
+      el('td', null, item.phenotype_state ? phenotypeLabel(item.phenotype_state) : '—'),
+      el('td', null, item.genotype_state ? genotypeLabel(item.genotype_state) : '—'),
+      el('td', null, label(item.after_state)),
+    );
+    body.append(row);
+  }
+  table.append(body);
+  wrap.append(table);
+  return wrap;
+}
 function preciseShare(count, total) {
   if (!total) return '—';
   return count > 0 && count / total < 0.001 ? '<0.1%' : formatShare(count, total);
@@ -264,14 +301,17 @@ export async function loadReleaseTransitionPanel(latest, drugs) {
     const ix = releases.findIndex(r => r.release_id === latest.release_id);
     const index = ix >= 0 ? ix : releases.length - 1;
     if (index < 1) { status.textContent = 'At least two published releases are needed for a transition chart.'; return; }
-    const state = { before: releases[index - 1].release_id, after: releases[index].release_id,
-      antibiotic: '', changedOnly: false, expanded: false };
+    // opens on the first published change: R2 against the latest release, changed cases only
+    const baseline = releases.findIndex(r => r.release_id === 'R2');
+    const start = baseline >= 0 && baseline < index ? baseline : index - 1;
+    const state = { before: releases[start].release_id, after: releases[index].release_id,
+      antibiotic: '', changedOnly: true, expanded: true };
     const releaseItems = releases.map(r => ({ value:r.release_id, label:r.release_id }));
     const drugItems = [{value:'',label:'All antibiotics'},
       ...(drugs || []).map(d => ({value:d.antibiotic,label:drugLabel(d.antibiotic)}))];
 
     const selection = el('label','sankey-checkbox');
-    const toggle = el('input'); toggle.type = 'checkbox';
+    const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = true;
     toggle.addEventListener('change', () => { state.changedOnly = toggle.checked; ++currentDrill; details.replaceChildren(); renderCurrent(); });
     selection.append(toggle, el('span',null,'Changed only'));
     selection.title = 'Hide unchanged ribbons to focus on state transitions';
@@ -281,19 +321,8 @@ export async function loadReleaseTransitionPanel(latest, drugs) {
       selectControl('Antibiotic',drugItems,state.antibiotic, v => {state.antibiotic = v; void fetchData();}),
       selection,
     );
-    // Expand only the new G-09 chart, never the surrounding Dashboard.
-    const expand = el('button', 'button sankey-expand-button', 'Expand chart');
-    expand.type = 'button';
-    expand.setAttribute('aria-expanded', 'false');
-    expand.setAttribute('aria-controls', 'sankey-plot');
-    expand.addEventListener('click', () => {
-      state.expanded = !state.expanded;
-      root.classList.toggle('sankey-expanded', state.expanded);
-      expand.textContent = state.expanded ? 'Compact view' : 'Expand chart';
-      expand.setAttribute('aria-expanded', String(state.expanded));
-      renderCurrent();
-    });
-    controls.append(expand);
+    // the chart always shows at full height; there is no compact view
+    root.classList.add('sankey-expanded');
 
     let response = null;
     let request = 0;
@@ -339,7 +368,7 @@ export async function loadReleaseTransitionPanel(latest, drugs) {
         `${label(ribbon.before_state)} → ${label(ribbon.after_state)} · ${formatCount(ribbon.count)} cases`);
       panel.append(heading);
       const intro = el('p','sankey-summary',
-        `Dossiers show the latest published state; use state history to inspect ${state.before} and ${state.after}.`);
+        `Lab result, genetic evidence and case state are as of ${state.after}. Open a dossier for the full history.`);
       panel.append(intro);
       const content = el('div');
       const actions = el('div','sankey-pager');
@@ -357,16 +386,7 @@ export async function loadReleaseTransitionPanel(latest, drugs) {
           if (generation !== currentLoad || token !== currentDrill) return;
           content.replaceChildren();
           if (!data.items.length) { content.append(el('p',null,'No cases on this page.')); return; }
-          const list = el('ul','sankey-case-list');
-          for (const item of data.items) {
-            const li = el('li');
-            // readable name first; the long technical case ID stays in the tooltip
-            const link = el('a',null,item.target_acc);
-            link.href = routeHash('dossier',item.case_id);
-            link.title = item.case_id;
-            li.append(link, el('span','sankey-case-drug',drugLabel(item.antibiotic))); list.append(li);
-          }
-          content.append(list);
+          content.append(caseTable(data.items));
           const prev = el('button','button','Previous'); prev.type='button';prev.disabled=offset===0;
           prev.addEventListener('click',() => {offset=Math.max(0,offset-25);void page();});
           const next = el('button','button','Next');next.type='button';next.disabled=!data.has_more;
