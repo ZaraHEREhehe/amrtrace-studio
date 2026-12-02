@@ -599,8 +599,8 @@ export async function applyReplayRoute(routeId = null) {
   status.hidden = true;
   status.textContent = "";
   if (!config) await initReplay();
-  if (config?.enabled === false) {
-    showError(new Error("Live replay is unavailable in this deployment."));
+  if (!config?.enabled) {
+    showError(new Error("Live replay is not available on this server. It runs only in the replay stack (deploy/replay/start.ps1), where administrators find it under Administration."));
     return;
   }
   if (sessionId) {

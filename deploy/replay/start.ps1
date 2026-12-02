@@ -1,12 +1,16 @@
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $envFile = Join-Path $PSScriptRoot '.env'
-$defaultData = 'C:/FYP/amrtrace-studio/data'
+# use the data folder inside this clone when it is there, otherwise the path on Zara's laptop
+$localData = (Join-Path $repo 'data').Replace('\', '/')
+$defaultData = if (Test-Path -LiteralPath (Join-Path $localData 'manifest/sha256.txt')) { $localData } else { 'C:/FYP/amrtrace-studio/data' }
 
 function New-SecretHex([int]$Bytes = 32) {
+  # written for Windows PowerShell 5.1, which has no RandomNumberGenerator.Fill or Convert.ToHexString
   $buffer = New-Object byte[] $Bytes
-  [System.Security.Cryptography.RandomNumberGenerator]::Fill($buffer)
-  return [Convert]::ToHexString($buffer).ToLowerInvariant()
+  $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  try { $rng.GetBytes($buffer) } finally { $rng.Dispose() }
+  return (($buffer | ForEach-Object { $_.ToString('x2') }) -join '')
 }
 
 if (-not (Test-Path -LiteralPath $envFile)) {

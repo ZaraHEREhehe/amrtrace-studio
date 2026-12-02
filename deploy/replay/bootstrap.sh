@@ -45,6 +45,15 @@ real=$(psql -Atq -d postgres -c "SELECT 1 FROM pg_database WHERE datname='amrtra
 if [ -z "$real" ]; then
   psql -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE amrtrace' >/dev/null
 fi
+# a fresh install has no application tables yet, so give it the schema; a restored dump already has it and is left alone
+export PGDATABASE=amrtrace
+has_app=$(psql -Atq -c "SELECT to_regclass('public.release') IS NOT NULL OR to_regclass('public.\"case\"') IS NOT NULL")
+if [ "$has_app" = "f" ]; then
+  for migration in /migrations/[0-9]*.sql; do
+    echo "Applying $(basename "$migration") to amrtrace"
+    psql -v ON_ERROR_STOP=1 -1 -f "$migration" >/dev/null
+  done
+fi
 
 for database in amrtrace_replay_control amrtrace_replay_baseline; do
   psql -v ON_ERROR_STOP=1 -d "$database" -c 'GRANT amrtrace_app TO replay_api' >/dev/null
