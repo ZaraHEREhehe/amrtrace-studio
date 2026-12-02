@@ -62,6 +62,7 @@ import {
   NODE_H,
   NODE_W,
   buildGraphModel,
+  groupableTypes,
   formatEdgeLabel,
   formatNodeDetails,
   legendKinds,
@@ -130,6 +131,7 @@ import { loadReleaseTransitionPanel } from "./release_transitions.mjs";
 import { applyReplayRoute, initReplay } from "./replay.mjs";
 import { renderInline, renderValue } from "./value_view.mjs";
 import { hoverTip, shortDrugName } from "./dashboard_tips.mjs";
+import { genotypeLabel, largestPairing, phenotypeLabel, renderEvidenceHeatmap } from "./evidence_heatmap.mjs";
 import { drugLabel } from "./drug_label.mjs";
 import { renderAblation, renderSelectedVsChanged } from "./selection_charts.mjs";
 import { ABLATION, ABLATION_NOTE, ABLATION_TOTAL } from "./ablation_data.mjs";
@@ -998,11 +1000,12 @@ function renderGraph(
   container = byId("graph-canvas"),
   inspector = byId("node-inspector"),
   markerId = "dependency-arrow",
+  expanded = new Set(),
 ) {
   clear(container);
   clear(inspector);
 
-  const model = buildGraphModel(subgraph);
+  const model = buildGraphModel(subgraph, expanded);
 
   if (model.nodes.length === 0) {
     container.append(make("div", { className: "empty-state", text: "No dependency nodes were returned for this case." }));
@@ -1053,10 +1056,10 @@ function renderGraph(
 
   for (const node of model.nodes) {
     const group = svgElement("g", {
-      class: "graph-node",
+      class: node.group ? "graph-node graph-node-group" : "graph-node",
       tabindex: "0",
       role: "button",
-      "aria-label": `${node.kind.label}: ${node.node_id}`,
+      "aria-label": node.group ? `${node.kind.label}, ${node.count} grouped nodes. Select to open them.` : `${node.kind.label}: ${node.node_id}`,
     });
 
     const box = svgElement("rect", {
@@ -1097,6 +1100,11 @@ function renderGraph(
     subtitle.textContent = node.subtitle;
 
     const select = () => {
+      // a grouped box opens its nodes; any other node is inspected
+      if (node.group) {
+        renderGraph(subgraph, container, inspector, markerId, new Set([...expanded, node.node_type]));
+        return;
+      }
       for (const other of svg.querySelectorAll(".graph-node.selected")) {
         other.classList.remove("selected");
       }
@@ -1117,6 +1125,31 @@ function renderGraph(
   }
 
   container.append(svg);
+
+  const groupable = groupableTypes(subgraph);
+  if (groupable.length) {
+    const grouped = model.nodes.filter((node) => node.group).length;
+    const toolbar = make("div", { className: "graph-toolbar" });
+    toolbar.append(
+      make("span", {
+        className: "muted",
+        text: grouped
+          ? `Similar nodes are grouped: ${formatCount(subgraph.nodes.length)} nodes in ${formatCount(model.nodes.length)} boxes. Select a grouped box to open it.`
+          : "Every node is shown.",
+      }),
+    );
+
+    const toggle = make("button", {
+      className: "button",
+      text: grouped ? "Open all groups" : "Group similar nodes",
+      attributes: { type: "button" },
+    });
+    toggle.addEventListener("click", () => {
+      renderGraph(subgraph, container, inspector, markerId, grouped ? new Set(groupable) : new Set());
+    });
+    toolbar.append(toggle);
+    container.prepend(toolbar);
+  }
 }
 
 
@@ -1198,15 +1231,20 @@ async function loadDependencies(caseId) {
   try {
     const subgraph = await getCaseDependencies(caseId);
 
-    summary.append(
-      definitionList({
-        Case: caseLink(subgraph.case_id),
-        Release: subgraph.release_id,
-        Nodes: subgraph.nodes.length,
-        Edges: subgraph.edges.length,
-        "Rule-space rows": subgraph.rule_space.length,
-      }),
-    );
+    // the case is already in the box above, so only the size of the graph is listed
+    const facts = [
+      ["Release", subgraph.release_id],
+      ["Nodes", formatCount(subgraph.nodes.length)],
+      ["Edges", formatCount(subgraph.edges.length)],
+      ["Rule-space rows", formatCount(subgraph.rule_space.length)],
+    ];
+    const strip = make("div", { className: "graph-facts" });
+    for (const [label, value] of facts) {
+      const item = make("span", { className: "graph-fact" });
+      item.append(make("span", { className: "muted", text: label }), make("strong", { text: String(value) }));
+      strip.append(item);
+    }
+    summary.append(strip);
 
     renderGraph(subgraph);
     renderRuleSpace(subgraph.rule_space);
@@ -2515,6 +2553,7 @@ async function loadDossier(caseId) {
     clear(byId(id));
   }
   byId("dossier-view-dependencies").hidden = true;
+  byId("dossier-copilot-card").hidden = true;
 
   setStatus(
     status,
@@ -2534,6 +2573,7 @@ async function loadDossier(caseId) {
     assertDossierIdentity(dossier, history, diff, null, reviews);
 
     activeDossierCaseId = caseId;
+    byId("dossier-copilot-card").hidden = false;
 
     renderDossierOverview(dossier, history);
     renderDossierHistory(history);
@@ -3422,89 +3462,8 @@ function kpiCard(label, value, detail, tone = "") {
   return card;
 }
 
-
-// one labelled bar; its width is the share of the whole, with a sliver kept so a tiny part still shows
-function outcomeLine(label, value, part, whole, tone) {
-  const line = make("div", { className: "outcome-line" });
-  const track = make("div", { className: "outcome-track", attributes: { role: "img", "aria-label": `${label}: ${value}` } });
-  const fill = make("span", { className: `outcome-fill ${tone}` });
-  fill.style.width = `${Math.max(whole ? (part / whole) * 100 : 0, part ? 0.6 : 0)}%`;
-  track.append(fill);
-  line.append(make("span", { className: "outcome-label", text: label }), make("span", { className: "outcome-value", text: value }), track);
-  return line;
-}
-
-// the latest release in plain bars: how few cases were re-evaluated, and how many of those changed state
-function renderOutcome(summary) {
-  const box = byId("dashboard-outcome");
-  const note = byId("dashboard-outcome-note");
-  clear(box);
-
-  const latest = summary.latest_release;
-  if (!latest) {
-    note.textContent = "";
-    box.append(make("p", { className: "muted", text: "No published release yet." }));
-    return;
-  }
-
-  const total = summary.total_cases;
-  const checked = latest.states_written;
-  const changed = latest.states_changed;
-  const kept = Math.max(0, checked - changed);
-  note.textContent = `${latest.release_id} · ${latest.triggered_by_change_id ?? "baseline"}`;
-
-  const split = make("div", { className: "outcome-track outcome-split", attributes: { role: "img", "aria-label": `${formatCount(changed)} changed state, ${formatCount(kept)} kept their state` } });
-  for (const [count, tone] of [[changed, "outcome-changed"], [kept, "outcome-kept"]]) {
-    if (!count) continue;
-    const part = make("span", { className: `outcome-fill ${tone}` });
-    part.style.flex = String(count);
-    split.append(part);
-  }
-
-  const legend = make("div", { className: "outcome-legend" });
-  for (const [count, word, tone] of [[changed, "changed state", "outcome-changed"], [kept, "kept their state", "outcome-kept"]]) {
-    const item = make("span", { className: "outcome-key" });
-    item.append(make("span", { className: `legend-dot ${tone}` }), make("strong", { text: formatCount(count) }), ` ${word}`);
-    legend.append(item);
-  }
-
-  const actions = make("div", { className: "outcome-actions" });
-  actions.append(
-    make("a", { className: "button button-primary", text: "Explore cases", attributes: { href: "#/explorer" } }),
-    make("a", { className: "button", text: "View changes", attributes: { href: "#/changes" } }),
-    make("a", { className: "button", text: "Runs & equivalence", attributes: { href: "#/runs" } }),
-  );
-
-  // the same numbers as text, closed until opened
-  const exact = make("details", { className: "reason-more" });
-  exact.append(
-    make("summary", { text: "Exact values" }),
-    definitionList({
-      "All cases": formatCount(total),
-      "Re-evaluated in this release": `${formatCount(checked)} (${formatShare(checked, total)})`,
-      "Changed state": formatCount(changed),
-      "Kept their state": formatCount(kept),
-    }),
-  );
-
-  box.append(
-    make("div", { className: "outcome-bars" }),
-    make("p", { className: "outcome-sub", text: `Of the ${formatCount(checked)} re-evaluated` }),
-    split,
-    legend,
-    actions,
-    exact,
-  );
-  box.firstChild.append(
-    outcomeLine("All cases", formatCount(total), total, total, "outcome-all"),
-    outcomeLine("Re-evaluated in this release", `${formatCount(checked)} · ${formatShare(checked, total)}`, checked, total, "outcome-run"),
-  );
-}
-
-
 function renderDashboard(summary, runs) {
   const latest = summary.latest_release;
-  renderOutcome(summary);
   const unresolved = summary.state_counts.find((row) => row.state_code === "UNRESOLVED")?.count ?? 0;
 
   const kpis = byId("dashboard-kpis");
@@ -3548,6 +3507,12 @@ function renderDashboard(summary, runs) {
   }
   states.append(bar, legend);
   byId("dashboard-states-hint").textContent = `${formatShare(unresolved, summary.cases_with_state)} unresolved`;
+
+  // lab result against genetic evidence, one cell per pairing
+  const pairs = summary.evidence_counts ?? [];
+  renderEvidenceHeatmap(byId("dashboard-evidence"), pairs, { total: summary.cases_with_state, tip: hoverTip, formatCount, formatShare });
+  const top = largestPairing(pairs);
+  byId("dashboard-evidence-hint").textContent = top ? `most common: ${phenotypeLabel(top.phenotype_state).toLowerCase()}, ${genotypeLabel(top.genotype_state).toLowerCase()}` : "";
 
   // per-drug bars: the share of each drug's cases that are currently discordant
   const drugs = byId("dashboard-drugs");

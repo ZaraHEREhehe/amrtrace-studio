@@ -505,6 +505,15 @@ def test_the_summary_lists_every_drug_with_its_unresolved_and_discordant_counts(
     assert drugs["ciprofloxacin"]["total"] == 1
 
 
+def test_the_summary_counts_cases_by_lab_result_and_genetic_evidence(client):
+    counts = client.get("/summary").json()["evidence_counts"]
+
+    # the two published cases both hold the seeded pairing; the empty case and the R3 draft add nothing
+    assert counts == [
+        {"phenotype_state": "PHENOTYPE_S", "genotype_state": "GENOTYPE_NO_MAPPED_SUPPORT", "count": 2}
+    ]
+
+
 def test_the_summary_names_the_newest_published_release_and_what_it_wrote(client):
     latest = client.get("/summary").json()["latest_release"]
 

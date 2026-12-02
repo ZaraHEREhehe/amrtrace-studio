@@ -57,7 +57,9 @@ function fakeBrowser() {
         missing_before:0,missing_after:0,flows:adjusted};
     } else if (path === '/api/releases/transitions/cases') {
       data={items:[{case_id:'CASE_TEST_001',target_acc:'ECOLI_TEST',
-        antibiotic:'gentamicin'}],limit:25,offset:0,has_more:false};
+        antibiotic:'gentamicin',after_state:'CONCORDANT_RESISTANT',
+        phenotype_state:'PHENOTYPE_R',genotype_state:'GENOTYPE_DECISIVE_SUPPORT',
+        mic:16,measurement_sign:'>='}],limit:25,offset:0,has_more:false};
     } else throw new Error(`Unexpected read-only API request: ${url}`);
     return {ok:true,status:200,async text(){return JSON.stringify(data);}};
   };
@@ -70,12 +72,20 @@ function fakeBrowser() {
   return root;
 }
 
-test('Dashboard chart uses default published pair; every existing component is isolated', async () => {
+// the chart opens on the changed cases only, so a test that wants the whole cohort switches that off first
+async function showFullCohort(root) {
+  const toggle=byTag(root,'input')[0];
+  toggle.checked=false;
+  await toggle.trigger('change');
+}
+
+test('Dashboard chart opens on R2 to the latest release with changed cases only', async () => {
   const root=fakeBrowser();
   await loadReleaseTransitionPanel({release_id:'R4'},[{antibiotic:'gentamicin'}]);
-  assert.match(byClass(root,'sankey-status')[0].textContent,/R3.*R4/);
-  assert.equal(byClass(root,'sankey-ribbon').length,8);
-  assert.equal(byClass(root,'sankey-node-label').length,10);
+  assert.match(byClass(root,'sankey-status')[0].textContent,/R2.*R4/);
+  assert.equal(byTag(root,'input')[0].checked,true);
+  assert.equal(byClass(root,'sankey-ribbon').length,3);
+  assert.equal(byTag(root,'svg')[0].attributes['data-scale-denominator'],'60');
   assert.ok(byClass(root,'sankey-count-table').length===1);
   assert.ok(root.textContent.includes('changed state'));
 });
@@ -83,9 +93,6 @@ test('Dashboard chart uses default published pair; every existing component is i
 test('Changed-only rescales real changed flows and keeps cohort counts', async () => {
   const root=fakeBrowser();
   await loadReleaseTransitionPanel({release_id:'R4'},[{antibiotic:'gentamicin'}]);
-  const checkbox=byTag(root,'input')[0];
-  checkbox.checked=true;
-  await checkbox.trigger('change');
   assert.equal(byClass(root,'sankey-ribbon').length,3);
   assert.match(root.textContent,/Focused scale: ribbon widths represent the 60 changed cases, not all 41,858/);
   const chart = byTag(root,'svg')[0];
@@ -106,10 +113,10 @@ test('Keyboard-selected ribbon lists exact cases and dossier links', async () =>
   let prevented=false;
   await ribbon.trigger('keydown',{key:'Enter',preventDefault(){prevented=true;}});
   assert.ok(prevented);
-  for (let i = 0; i < 12 && !byClass(root,'sankey-case-list').length; i++) {
+  for (let i = 0; i < 12 && !byClass(root,'sankey-case-table').length; i++) {
     await new Promise(resolve => setImmediate(resolve));
   }
-  assert.ok(byClass(root,'sankey-case-list').length);
+  assert.ok(byClass(root,'sankey-case-table').length);
   const link=byTag(root,'a')[0];
   assert.match(link.href,/^#\/dossier\/CASE_TEST_/);
 });
@@ -122,34 +129,20 @@ test('Release and antibiotic controls exist without altering existing Dashboard 
 });
 
 
-test('compact is the default; expand and collapse preserve cases, state counts and filter controls', async () => {
+test('there is no compact view: the chart is always full height with no expand button', async () => {
   const root=fakeBrowser();
   await loadReleaseTransitionPanel({release_id:'R4'},[{antibiotic:'gentamicin'}]);
-  let chart=byTag(root,'svg')[0];
-  assert.equal(chart.attributes.viewBox,'0 0 1100 132');
-  assert.equal(byClass(root,'sankey-ribbon').length,8);
+  assert.equal(byClass(root,'sankey-expand-button').length,0);
+  assert.ok(root.className.split(/\s+/).includes('sankey-expanded'));
+  assert.notEqual(byTag(root,'svg')[0].attributes.viewBox,'0 0 1100 132');
   assert.equal(byTag(root,'select').length,3);
-  const button=byClass(root,'sankey-expand-button')[0];
-  assert.equal(button.textContent,'Expand chart');
-  assert.equal(button.attributes['aria-expanded'],'false');
-  assert.equal(button.attributes['aria-controls'],'sankey-plot');
-  await button.trigger('click');
-  chart=byTag(root,'svg')[0];
-  assert.equal(chart.attributes.viewBox,'0 0 1100 465');
-  assert.equal(button.textContent,'Compact view');
-  assert.equal(button.attributes['aria-expanded'],'true');
-  assert.equal(byClass(root,'sankey-ribbon').length,8);
-  assert.equal(byTag(root,'select').length,3);
-  await button.trigger('click');
-  assert.equal(byTag(root,'svg')[0].attributes.viewBox,'0 0 1100 132');
-  assert.equal(button.attributes['aria-expanded'],'false');
-  assert.equal(byClass(root,'sankey-ribbon').length,8);
 });
 
 
 test('Full-cohort view retains actual widths and adds high-contrast thin-route guides', async () => {
   const root=fakeBrowser();
   await loadReleaseTransitionPanel({release_id:'R4'},[{antibiotic:'gentamicin'}]);
+  await showFullCohort(root);
   const chart=byTag(root,'svg')[0];
   assert.equal(chart.attributes['data-scale-denominator'],'41858');
   assert.equal(byClass(root,'sankey-ribbon').length,8);
@@ -170,32 +163,46 @@ test('Mouse hit targets highlight rare transition and open collapsible case list
   await hit.trigger('mouseenter');
   assert.ok(byClass(root,'sankey-flow-focused').length>=1);
   await hit.trigger('click');
-  for (let i=0;i<12 && !byClass(root,'sankey-case-list').length;i++) await new Promise(resolve=>setImmediate(resolve));
+  for (let i=0;i<12 && !byClass(root,'sankey-case-table').length;i++) await new Promise(resolve=>setImmediate(resolve));
   const panel=byClass(root,'sankey-case-details')[0];
   assert.ok(panel);
   assert.equal(panel.tag,'details');
   assert.equal(panel.open,true);
   assert.ok(byTag(panel,'summary').length>=1);
-  assert.equal(byClass(panel,'sankey-case-list').length,1);
-  assert.match(panel.textContent,/Dossiers show the latest published state/);
+  assert.equal(byClass(panel,'sankey-case-table').length,1);
+  assert.match(panel.textContent,/Lab result, genetic evidence and case state are as of R4/);
 });
 
-test('Returning from changed-only restores full-cohort area denominator', async () => {
+test('Cases behind a route show their evidence in one row each', async () => {
+  const root=fakeBrowser();
+  await loadReleaseTransitionPanel({release_id:'R4'},[{antibiotic:'gentamicin'}]);
+  await byClass(root,'sankey-change-hit')[0].trigger('click');
+  for (let i=0;i<12 && !byClass(root,'sankey-case-table').length;i++) await new Promise(resolve=>setImmediate(resolve));
+  const table=byClass(root,'sankey-case-table')[0];
+  const headers=byTag(table,'th').map(cell=>cell.textContent);
+  assert.deepEqual(headers,['Accession','Antibiotic','MIC (µg/mL)','Lab result','Genetic evidence','Case state']);
+  const cells=byTag(byTag(table,'tbody')[0],'td').map(cell=>cell.textContent);
+  assert.deepEqual(cells.slice(1,5),['gentamicin','>= 16','Resistant','Decisive support']);
+  assert.equal(byTag(table,'a')[0].textContent,'ECOLI_TEST');
+});
+
+test('Returning to the full cohort restores its area denominator, and changed-only brings the focus back', async () => {
   const root=fakeBrowser();
   await loadReleaseTransitionPanel({release_id:'R4'},[{antibiotic:'gentamicin'}]);
   const toggle=byTag(root,'input')[0];
-  toggle.checked=true;
-  await toggle.trigger('change');
   assert.equal(byTag(root,'svg')[0].attributes['data-scale-denominator'],'60');
   toggle.checked=false;
   await toggle.trigger('change');
   assert.equal(byTag(root,'svg')[0].attributes['data-scale-denominator'],'41858');
   assert.equal(byClass(root,'sankey-ribbon').length,8);
+  toggle.checked=true;
+  await toggle.trigger('change');
+  assert.equal(byTag(root,'svg')[0].attributes['data-scale-denominator'],'60');
 });
 
 
-test('Observed R3→R4 counts retain 41,858 total and magnify all four nonzero changed routes', () => {
-  // Grounded in the user's R3→R4 transition count table; no data stored or mutated.
+test('Observed R3 to R4 counts retain 41,858 total and magnify all four nonzero changed routes', () => {
+  // Grounded in the user's R3 to R4 transition count table; no data stored or mutated.
   const CR='CONCORDANT_RESISTANT', CS='CONCORDANT_SUSCEPTIBLE';
   const GP='DISCORDANT_GENOTYPE_POSITIVE_PHENOTYPE_S';
   const PR='DISCORDANT_PHENOTYPE_R_NO_MAPPED_GENOTYPE', U='UNRESOLVED';
