@@ -322,7 +322,7 @@ export async function loadReleaseTransitionPanel(latest, drugs) {
       selection,
     );
     // the chart always shows at full height; there is no compact view
-    root.classList.add('sankey-expanded');
+    root.classList.toggle('sankey-expanded', true);
 
     let response = null;
     let request = 0;
