@@ -14,6 +14,7 @@ from .drafts import router as drafts_router
 from .releases import router as releases_router
 from .review_queue import router as review_queue_router
 from .runs import router as runs_router
+from .replay import recover_interrupted_jobs, router as replay_router
 from .summary import router as summary_router
 from .transitions import router as transitions_router
 from .errors import register_error_handlers
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
     app.include_router(transitions_router)
     app.include_router(review_queue_router)
     app.include_router(runs_router)
+    app.include_router(replay_router)
     app.include_router(summary_router)
 
     @app.get("/health")
@@ -48,3 +50,8 @@ def create_app() -> FastAPI:
 
 
 app = create_app()
+
+
+@app.on_event("startup")
+def _recover_replay_jobs() -> None:
+    recover_interrupted_jobs()

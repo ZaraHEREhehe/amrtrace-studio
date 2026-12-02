@@ -11,9 +11,11 @@ RUN useradd --create-home --uid 10001 amrtrace
 
 COPY requirements-api.txt /app/requirements-api.txt
 
-RUN python -m pip install     --disable-pip-version-check     --no-cache-dir     -r /app/requirements-api.txt
+RUN python -m pip install     --disable-pip-version-check     --no-cache-dir     --timeout 60     --retries 10     -r /app/requirements-api.txt
 
 COPY --chown=amrtrace:amrtrace src /app/src
+COPY --chown=amrtrace:amrtrace data/interpretation /app/data/interpretation
+COPY --chown=amrtrace:amrtrace data/sources /app/data/sources
 
 USER amrtrace
 

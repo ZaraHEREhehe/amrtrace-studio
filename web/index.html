@@ -6,6 +6,7 @@
   <meta name="description" content="AMRTrace Studio change-impact and dependency review interface">
   <title>AMRTrace Studio</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/replay_live.css">
 </head>
 
 <body>
@@ -62,6 +63,7 @@
       <div class="nav-group" id="admin-nav" hidden>
         <div class="nav-group-label">Administration</div>
         <button class="nav-button" type="button" data-nav="admin"><span class="nav-icon" aria-hidden="true">&#9881;</span><span class="nav-label">User accounts</span></button>
+        <button class="nav-button" type="button" data-nav="replay" hidden><span class="nav-icon" aria-hidden="true">&#9654;</span><span class="nav-label">Live replay</span></button>
       </div>
       <div class="sidebar-collapse-row">
         <button class="sidebar-toggle" type="button" aria-expanded="true" aria-label="Collapse sidebar"><span class="toggle-chevron" aria-hidden="true"></span></button>
@@ -902,6 +904,14 @@
             <p class="muted">Read-only account directory. Create/disable accounts using the privileged administrator script.</p>
           </div></header>
           <section class="card"><div class="table-wrap" id="admin-users">Admin sign-in required.</div></section>
+        </section>
+        <section class="page replay-page" data-view="replay" hidden>
+          <header class="page-header"><div><h2>Live replay</h2><p class="muted">Run a standards change through the system as the administrator would: detect it, select the affected cases, re-evaluate and verify. Each run works on its own copy of the baseline, so the published releases stay untouched.</p></div></header>
+          <div class="replay-topbar"><div id="replay-context" class="replay-context"></div><div id="replay-stage-actions" class="page-actions replay-actions"></div></div>
+          <div id="replay-status" class="status" aria-live="polite" hidden></div>
+          <nav id="replay-steps" class="replay-steps" aria-label="Replay stages"></nav>
+                    <section class="replay-console" id="replay-activity" aria-live="polite"></section>
+          <section class="card replay-stage-card"><div id="replay-stage-content"></div></section>
         </section>
       </main>
     </div>
