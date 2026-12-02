@@ -4308,3 +4308,40 @@ section.card:has(> #equivalence-detail) > .section-heading {
 .shift-arrow { color: #7c8fa3; font-weight: 600; }
 .shift-change { margin-left: auto; }
 @media (max-width: 760px) { .shift-change { margin-left: 0; width: 100%; } }
+
+/* Live replay follows the shared AMRTrace palette and card language. */
+.replay-page { max-width: 1440px; }
+.replay-context { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0 0 16px; }
+.replay-context-copy { color:var(--text-2); font-weight:600; }
+.replay-steps { display:grid; grid-template-columns:repeat(6,minmax(120px,1fr)); gap:8px; margin:0 0 16px; }
+.replay-step { display:flex; min-height:58px; flex-direction:column; justify-content:center; gap:3px; padding:8px 12px; border:1px solid var(--border); border-radius:10px; background:var(--card); color:var(--text); text-align:left; }
+.replay-step.active { border-color:var(--teal); box-shadow:inset 0 0 0 1px var(--teal); }
+.replay-step:disabled { cursor:not-allowed; opacity:.55; }
+.replay-step-name { font-weight:700; }
+.replay-step-status { color:var(--text-2); font-size:11px; }
+.replay-stage-card { min-height:360px; padding:22px; }
+.replay-stage-title { margin:0; }
+.replay-stage-description { margin:4px 0 20px; max-width:760px; }
+.replay-source-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:16px 0; }
+.replay-source-card { display:grid; gap:5px; }
+.replay-source-card h3,.replay-source-card p { margin:0; }
+.replay-source-kind,.replay-metric-label { color:var(--text-2); font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; }
+.replay-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin:18px 0; }
+.replay-metric { display:grid; gap:3px; padding:12px; border:1px solid var(--border); border-radius:9px; background:var(--bg); }
+.replay-metric-value { color:var(--navy); font-size:20px; }
+.replay-metric-note { color:var(--muted); font-size:11px; }
+.replay-result-card,.replay-trace-card { margin:12px 0; }
+.replay-rule-list { padding-left:22px; }
+.replay-evidence { margin-top:12px; border-top:1px solid var(--border); padding-top:10px; }
+.replay-evidence summary { color:var(--teal); cursor:pointer; font-weight:600; }
+.replay-evidence-body { margin-top:8px; color:var(--text-2); white-space:pre-wrap; }
+.replay-actions { justify-content:flex-end; margin-top:24px; }
+@media(max-width:900px) { .replay-steps { grid-template-columns:repeat(3,minmax(0,1fr)); } .replay-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:600px) { .replay-steps { grid-template-columns:repeat(2,minmax(0,1fr)); } .replay-source-cards { grid-template-columns:1fr; } .replay-stage-card { padding:15px; } }
+
+.replay-focused-graph { display:grid; gap:6px; margin-top:12px; }
+.replay-graph-case { width:max-content; max-width:100%; padding:8px 11px; border:1px solid var(--navy); border-radius:8px; background:var(--navy); color:#fff; font-family:var(--mono); overflow-wrap:anywhere; }
+.replay-graph-edge { display:grid; grid-template-columns:minmax(100px, .7fr) 24px minmax(180px, 2fr); align-items:center; gap:8px; }
+.replay-edge-type { color:var(--text-2); font-size:11px; text-align:right; }
+.replay-edge-arrow { color:var(--teal); font-size:18px; font-weight:700; text-align:center; }
+.replay-graph-node { min-width:0; padding:7px 10px; border:1px solid var(--border); border-radius:7px; background:var(--bg); overflow-wrap:anywhere; }

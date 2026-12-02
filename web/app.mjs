@@ -127,6 +127,7 @@ import {
 } from "./interpretation.mjs";
 
 import { loadReleaseTransitionPanel } from "./release_transitions.mjs";
+import { applyReplayRoute, initReplay } from "./replay.mjs";
 import { renderInline, renderValue } from "./value_view.mjs";
 import { hoverTip, shortDrugName } from "./dashboard_tips.mjs";
 import { drugLabel } from "./drug_label.mjs";
@@ -3168,6 +3169,7 @@ async function applyRoute() {
   activateView(view);
 
   if (view === "admin") return; // dedicated admin module loads its own data
+  if (view === "replay") { await applyReplayRoute(id); return; }
 
   if (view === "review-queue") {
     await loadReviewQueue(reviewQueueFilters(id));
@@ -4229,6 +4231,7 @@ function boot() {
   bindCaseSuggestions(byId("case-id"));
   bindCaseSuggestions(byId("dossier-case-id"));
 
+  void initReplay();
   void loadReleaseChips();
   void applyRoute();
 }

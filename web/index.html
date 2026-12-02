@@ -50,6 +50,9 @@
           <button class="nav-button" type="button" data-nav="runs">
             <span class="nav-icon" aria-hidden="true">↺</span><span class="nav-label">Runs &amp; equivalence</span>
           </button>
+          <button class="nav-button" type="button" data-nav="replay" hidden>
+            <span class="nav-icon" aria-hidden="true">▶</span><span class="nav-label">Live replay</span>
+          </button>
         </div>
         <div class="nav-group">
           <div class="nav-group-label">Tools</div>
@@ -902,6 +905,13 @@
             <p class="muted">Read-only account directory. Create/disable accounts using the privileged administrator script.</p>
           </div></header>
           <section class="card"><div class="table-wrap" id="admin-users">Admin sign-in required.</div></section>
+        </section>
+        <section class="page replay-page" data-view="replay" hidden>
+          <header class="page-header"><div><h2>Live replay</h2><p class="muted">A fresh, traceable run of the historical VET01S rule introduction.</p></div></header>
+          <div id="replay-context" class="replay-context"></div>
+          <div id="replay-status" class="status" aria-live="polite" hidden></div>
+          <nav id="replay-steps" class="replay-steps" aria-label="Replay stages"></nav>
+          <section class="card replay-stage-card"><div id="replay-stage-content"></div><div id="replay-stage-actions" class="page-actions replay-actions"></div></section>
         </section>
       </main>
     </div>
