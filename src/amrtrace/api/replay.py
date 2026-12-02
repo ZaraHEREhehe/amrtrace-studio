@@ -23,7 +23,7 @@ from psycopg.rows import dict_row
 
 import amrtrace.policies  # noqa: F401
 from amrtrace.api.auth import Actor, bind_actor, require_admin
-from amrtrace.api.db import database_conninfo, get_connection, get_write_connection
+from amrtrace.api.db import database_conninfo, get_control_connection, get_control_write_connection
 from amrtrace.api.errors import ApiError
 from amrtrace.api.run_source import run_context
 from amrtrace.changes.service import get_impact_set
@@ -319,7 +319,7 @@ def _run_replay_background(session_id: str, actor: Actor, release_id: str) -> No
 
 
 @router.get("/config")
-def replay_config(conn=Depends(get_connection)) -> dict:
+def replay_config(conn=Depends(get_control_connection)) -> dict:
     _enabled()
     ready, case_count, problem = _baseline_ready()
     digest = _incoming_digest()
@@ -342,7 +342,7 @@ def replay_config(conn=Depends(get_connection)) -> dict:
 
 
 @router.post("/sessions")
-def create_replay_session(conn=Depends(get_write_connection), actor: Actor = Depends(require_admin)) -> dict:
+def create_replay_session(conn=Depends(get_control_write_connection), actor: Actor = Depends(require_admin)) -> dict:
     _enabled()
     _ensure_control(conn)
     ready, case_count, problem = _baseline_ready()
@@ -390,13 +390,13 @@ def create_replay_session(conn=Depends(get_write_connection), actor: Actor = Dep
 
 
 @router.get("/sessions/{session_id}")
-def get_replay_session(session_id: str, conn=Depends(get_connection), actor: Actor = Depends(require_admin)) -> dict:
+def get_replay_session(session_id: str, conn=Depends(get_control_connection), actor: Actor = Depends(require_admin)) -> dict:
     _enabled()
     return _view(_session(conn, session_id))
 
 
 @router.post("/sessions/{session_id}/detect")
-def detect_replay_change(session_id: str, conn=Depends(get_write_connection), actor: Actor = Depends(require_admin)) -> dict:
+def detect_replay_change(session_id: str, conn=Depends(get_control_write_connection), actor: Actor = Depends(require_admin)) -> dict:
     _enabled()
     session = _session(conn, session_id, lock=True)
     if session["steps"].get("detect", {}).get("status") == "COMPLETE":
@@ -440,7 +440,7 @@ def detect_replay_change(session_id: str, conn=Depends(get_write_connection), ac
 
 
 @router.post("/sessions/{session_id}/apply")
-def apply_replay_change(session_id: str, conn=Depends(get_write_connection), actor: Actor = Depends(require_admin)) -> dict:
+def apply_replay_change(session_id: str, conn=Depends(get_control_write_connection), actor: Actor = Depends(require_admin)) -> dict:
     _enabled()
     session = _session(conn, session_id, lock=True)
     if session["steps"].get("select", {}).get("status") == "COMPLETE":
@@ -487,7 +487,7 @@ def apply_replay_change(session_id: str, conn=Depends(get_write_connection), act
 
 @router.get("/sessions/{session_id}/impact")
 def replay_impact(session_id: str, limit: int = Query(default=10, ge=1, le=50),
-                  offset: int = Query(default=0, ge=0), conn=Depends(get_connection),
+                  offset: int = Query(default=0, ge=0), conn=Depends(get_control_connection),
                   actor: Actor = Depends(require_admin)) -> dict:
     _enabled()
     session = _session(conn, session_id)
@@ -511,7 +511,7 @@ def replay_impact(session_id: str, limit: int = Query(default=10, ge=1, le=50),
 
 @router.post("/sessions/{session_id}/run", status_code=status.HTTP_202_ACCEPTED)
 def run_replay(session_id: str, background_tasks: BackgroundTasks,
-               conn=Depends(get_write_connection), actor: Actor = Depends(require_admin)) -> dict:
+               conn=Depends(get_control_write_connection), actor: Actor = Depends(require_admin)) -> dict:
     _enabled()
     session = _session(conn, session_id, lock=True)
     if session["steps"].get("verify", {}).get("status") == "COMPLETE":
@@ -533,7 +533,7 @@ def run_replay(session_id: str, background_tasks: BackgroundTasks,
 
 
 @router.get("/sessions/{session_id}/trace")
-def replay_trace(session_id: str, conn=Depends(get_connection), actor: Actor = Depends(require_admin)) -> dict:
+def replay_trace(session_id: str, conn=Depends(get_control_connection), actor: Actor = Depends(require_admin)) -> dict:
     _enabled()
     session = _session(conn, session_id)
     if "trace" in session["artifacts"]:
@@ -584,7 +584,7 @@ def replay_trace(session_id: str, conn=Depends(get_connection), actor: Actor = D
 
 
 @router.get("/sessions/{session_id}/report")
-def replay_report(session_id: str, conn=Depends(get_connection), actor: Actor = Depends(require_admin)) -> dict:
+def replay_report(session_id: str, conn=Depends(get_control_connection), actor: Actor = Depends(require_admin)) -> dict:
     _enabled()
     session = _session(conn, session_id)
     artifacts = session["artifacts"]

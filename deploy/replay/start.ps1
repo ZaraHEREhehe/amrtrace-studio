@@ -26,8 +26,14 @@ $docker = Get-Command docker -ErrorAction SilentlyContinue
 if (-not $docker) { throw 'Docker Desktop is required to start the isolated replay deployment.' }
 Push-Location $repo
 try {
-  & docker compose --project-name amrtrace-live-replay --env-file $envFile -f deploy/replay/compose.yml up -d --build --wait
+  # the database setup is safe to repeat, and it also creates the application database on older installs
+  & docker compose --project-name amrtrace-live-replay --env-file $envFile -f deploy/replay/compose.yml up -d --wait db
+  if ($LASTEXITCODE -ne 0) { throw 'The replay database did not become healthy.' }
+  & docker compose --project-name amrtrace-live-replay --env-file $envFile -f deploy/replay/compose.yml run --rm migrate
+  if ($LASTEXITCODE -ne 0) { throw 'The replay database setup failed. Read the messages above.' }
+  & docker compose --project-name amrtrace-live-replay --env-file $envFile -f deploy/replay/compose.yml up -d --build --wait --remove-orphans
   if ($LASTEXITCODE -ne 0) { throw 'The replay deployment did not become healthy. Read the compose logs and fix the reported setup issue.' }
 } finally { Pop-Location }
-Write-Host 'Live replay is ready at http://localhost:18090/'
-Write-Host 'Create or confirm an Admin account in the isolated replay database before signing in.'
+Write-Host 'AMRTrace Studio is ready at http://localhost:8080/ . Live replay is under Administration (Admin sign-in).'
+Write-Host 'First time only: load your real data with deploy/replay/restore-real-data.ps1 -Dump <path to the dump file>.'
+Write-Host 'Sign in with the same Admin account as your real data once it is restored.'

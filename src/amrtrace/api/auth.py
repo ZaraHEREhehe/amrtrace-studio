@@ -28,7 +28,7 @@ from .auth_security import (
     verify_csrf,
     verify_password,
 )
-from .db import get_connection, get_write_connection
+from .db import get_auth_connection, get_control_write_connection
 from .errors import ApiError
 
 router = APIRouter(tags=["authentication"])
@@ -109,7 +109,7 @@ def _set_no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
-def current_session(request: Request, conn=Depends(get_connection)) -> AuthSession:
+def current_session(request: Request, conn=Depends(get_auth_connection)) -> AuthSession:
     """Resolve the token stored in a HttpOnly cookie, not a client-selected role."""
     raw = request.cookies.get(_COOKIE_NAME)
     if raw is None:
@@ -206,7 +206,7 @@ def _login_failure(conn, user_id: str | None) -> None:
 
 
 @router.post("/auth/login", response_model=SessionView)
-def login(payload: LoginRequest, request: Request, response: Response, conn=Depends(get_write_connection)) -> SessionView:
+def login(payload: LoginRequest, request: Request, response: Response, conn=Depends(get_control_write_connection)) -> SessionView:
     _require_origin(request)
     row = conn.execute(
         """
@@ -254,7 +254,7 @@ def me(response: Response, session: AuthSession = Depends(current_session)) -> S
 
 @router.post("/auth/logout", status_code=204)
 def logout(request: Request, response: Response, session: AuthSession = Depends(current_session),
-           conn=Depends(get_write_connection)) -> Response:
+           conn=Depends(get_control_write_connection)) -> Response:
     _check_write_request(request, session)
     conn.execute("UPDATE app_session SET revoked_at = clock_timestamp() WHERE session_hash = %s AND revoked_at IS NULL",
                  (token_hash(session.token),))
@@ -264,7 +264,7 @@ def logout(request: Request, response: Response, session: AuthSession = Depends(
 
 
 @router.get("/admin/users", response_model=list[ManagedUserView])
-def list_users(response: Response, actor: Actor = Depends(require_admin), conn=Depends(get_connection)) -> list[ManagedUserView]:
+def list_users(response: Response, actor: Actor = Depends(require_admin), conn=Depends(get_auth_connection)) -> list[ManagedUserView]:
     _set_no_store(response)
     rows = conn.execute(
         "SELECT user_id, username, role, active, created_at, last_login_at FROM app_user ORDER BY lower(username), user_id"

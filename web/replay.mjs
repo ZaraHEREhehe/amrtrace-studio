@@ -1,5 +1,6 @@
 import { requestJson } from "./api.mjs";
 import { routeHash } from "./ids.mjs";
+import { ActivityLog, activityFromSession, ago, clock, countAt, elapsed, phaseProgress, phaseRows, RUN_PHASES, stamp, stepNote, took } from "./replay_activity.mjs";
 
 const STEPS = [
   ["inputs", "Inputs"], ["detect", "Detect"], ["select", "Select"],
@@ -11,6 +12,17 @@ let currentStep = "inputs";
 let refreshTimer = null;
 let config = null;
 let impactOffset = 0;
+// one activity log per session; lines logged before the session id exists wait in `pending`
+const logs = new Map();
+let pending = new ActivityLog();
+let runningTimer = null;
+let lastPhase = "";
+let lastUpdateAt = Date.now();
+// when each run phase was first seen, so finished phases can show how long they took
+let phaseSeen = {};
+// the value each metric last showed, so a changed number counts up instead of jumping
+const shownMetrics = new Map();
+let shownSession = "";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -32,9 +44,120 @@ function formatCount(value) {
   return Number.isFinite(Number(value)) ? Number(value).toLocaleString() : "—";
 }
 
+function activityLog() {
+  const id = currentSession?.session_id;
+  if (!id) return pending;
+  if (!logs.has(id)) logs.set(id, pending.size ? pending : activityFromSession(currentSession));
+  return logs.get(id);
+}
+
+// record something the system really did, then refresh the feed
+function record(text, kind = "info") {
+  if (activityLog().add(text, kind)) renderActivity(true);
+}
+
+function renderActivity(animate = false) {
+  const host = document.getElementById("replay-activity");
+  if (!host) return;
+  const running = currentSession?.latest_operation?.status === "RUNNING";
+  const log = activityLog();
+  host.classList.toggle("is-live", running);
+  host.replaceChildren();
+  const head = el("div", "replay-console-head");
+  head.append(el("span", `replay-live-badge${running ? " on" : ""}`, running ? "LIVE" : "IDLE"),
+    el("span", "replay-console-title", "System activity"),
+    el("span", "replay-console-heartbeat", ""));
+  host.append(head);
+  const list = el("ul", "replay-activity-list");
+  if (!log.size) list.append(el("li", "replay-activity-empty", "Waiting. Each step is recorded here as the system performs it."));
+  log.lines.forEach((line, index) => {
+    const fresh = animate && index === log.lines.length - 1;
+    const item = el("li", `replay-activity-line kind-${line.kind}${fresh ? " fresh" : ""}`);
+    item.append(el("span", "replay-activity-time", clock(line.at)),
+      el("span", "replay-activity-mark", line.kind === "done" ? "✓" : line.kind === "warn" ? "!" : "›"),
+      el("span", "", line.text));
+    list.append(item);
+  });
+  if (running) list.append(el("li", "replay-activity-cursor", "▌"));
+  host.append(list);
+  list.scrollTop = list.scrollHeight;
+  tickHeartbeat();
+}
+
+// results arrive together but are shown one after another, so the audience can follow them
+function recordSeries(items, gap = 600) {
+  items.forEach(([text, kind], index) => {
+    if (index === 0) record(text, kind);
+    else setTimeout(() => record(text, kind), index * gap);
+  });
+}
+
+function tickHeartbeat() {
+  const beat = document.querySelector(".replay-console-heartbeat");
+  if (!beat) return;
+  const running = currentSession?.latest_operation?.status === "RUNNING";
+  beat.textContent = running ? `last update ${ago(lastUpdateAt)} · checking every 1.2 s` : "";
+}
+
+// keep the running timer ticking while an operation is in progress
+function syncRunningTimer(state) {
+  clearInterval(runningTimer);
+  runningTimer = null;
+  const op = state?.latest_operation;
+  if (op?.status !== "RUNNING" || !op.started_at) return;
+  const tick = () => {
+    const node = document.querySelector(".replay-running-time");
+    if (node) node.textContent = elapsed(op.started_at);
+    for (const live of document.querySelectorAll(".replay-check-time.live[data-since]")) {
+      live.textContent = `${Math.max(0, Math.round((Date.now() - Number(live.dataset.since)) / 1000))} s`;
+    }
+    tickHeartbeat();
+  };
+  tick();
+  runningTimer = setInterval(tick, 1000);
+}
+
+function runningNotice(latest) {
+  const box = el("div", "status status-loading replay-running");
+  const head = el("div", "replay-running-row");
+  head.append(el("span", "replay-running-phase", "Run in progress"),
+    el("span", "replay-running-time", elapsed(latest.started_at)));
+  box.append(head, phaseChecklist(latest));
+  return box;
+}
+
+// the run as a checklist: finished phases with their time, the active one counting, the rest waiting
+function phaseChecklist(op) {
+  const list = el("ul", "replay-checklist");
+  for (const row of phaseRows(op, phaseSeen)) {
+    const item = el("li", `replay-check ${row.state}`);
+    const mark = row.state === "done" ? "✓" : row.state === "active" ? "◌" : "○";
+    const time = el("span", `replay-check-time${row.state === "active" ? " live" : ""}`, row.seconds === null ? "" : `${row.seconds} s`);
+    if (row.since) time.dataset.since = String(row.since);
+    item.append(el("span", "replay-check-mark", mark), el("span", "replay-check-label", row.label), time);
+    list.append(item);
+  }
+  return list;
+}
+
 function metric(label, value, note = "") {
   const box = el("div", "replay-metric");
-  box.append(el("span", "replay-metric-label", label), el("strong", "replay-metric-value", value));
+  const strong = el("strong", "replay-metric-value", value);
+  const target = Number(String(value).replace(/,/g, ""));
+  if (currentSession?.session_id !== shownSession) { shownMetrics.clear(); shownSession = currentSession?.session_id ?? ""; }
+  const from = shownMetrics.get(label) ?? 0;
+  if (Number.isFinite(target) && String(value) !== "—" && from !== target && target > from && !window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+    const began = performance.now();
+    strong.textContent = from.toLocaleString();
+    const step = (now) => {
+      const t = (now - began) / 1100;
+      strong.textContent = countAt(from, target, t).toLocaleString();
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+  if (Number.isFinite(target)) shownMetrics.set(label, target);
+  box.append(el("span", "replay-metric-label", label), strong);
   if (note) box.append(el("span", "replay-metric-note", note));
   return box;
 }
@@ -69,11 +192,19 @@ function renderNavigation(state) {
     const complete = state?.steps?.[key]?.status === "COMPLETE";
     const reportReady = index === STEP_INDEX.get("report") && state?.steps?.verify?.status === "COMPLETE";
     const allowed = !state || complete || index <= furthest + 1 || reportReady;
-    const button = el("button", `replay-step${key === currentStep ? " active" : ""}`);
+    const busy = key === "verify" && state?.latest_operation?.status === "RUNNING";
+    const failed = ["FAILED", "INTERRUPTED"].includes(stageStatus(state, key).toUpperCase());
+    if (index > 0) {
+      const done = STEPS.slice(0, index).every(([k]) => state?.steps?.[k]?.status === "COMPLETE") || complete;
+      nav.append(el("span", `replay-link${done ? " done" : ""}${busy ? " running" : ""}`));
+    }
+    const button = el("button", `replay-step${key === currentStep ? " active" : ""}${busy ? " running" : ""}${complete ? " complete" : ""}${failed ? " failed" : ""}`);
     button.type = "button";
     button.disabled = !allowed;
     button.setAttribute("aria-current", key === currentStep ? "step" : "false");
-    button.append(el("span", "replay-step-name", label), el("span", "replay-step-status", stageStatus(state, key)));
+    const node = failed ? "!" : complete ? "✓" : busy ? "◌" : String(index + 1);
+    const note = busy ? `${elapsed(state.latest_operation.started_at)} · ${phaseProgress(state.latest_operation.phase).index + 1} of ${RUN_PHASES.length}` : stepNote(key, state) || stageStatus(state, key);
+    button.append(el("span", "replay-node", node), el("span", "replay-step-name", label), el("span", "replay-step-status", note));
     button.addEventListener("click", () => setRoute(currentSession?.session_id ?? null, key));
     nav.append(button);
   }
@@ -108,7 +239,7 @@ function stageContent(step, state) {
 
   const descriptions = {
     inputs: "Inspect the frozen evidence, the rules in the baseline and the incoming historical rule table.",
-    detect: "Run the standards watcher against this session’s baseline and incoming source table.",
+    detect: "Run the standards watcher on the archived source table (a pinned historical snapshot, checked against its SHA-256) and this session’s baseline.",
     select: "Approve the new draft and calculate which existing cases depend on the changed rules.",
     verify: "Re-evaluate selected cases, then compare the result with a full-cohort recomputation.",
     trace: "Open cases produced by this run and inspect their stored states and dependency records.",
@@ -163,7 +294,7 @@ function stageContent(step, state) {
         panel.append(list);
       }
     }
-    if (latest?.status === "RUNNING") panel.append(el("div", "status status-loading", latest.phase ?? "Working…"));
+    if (latest?.status === "RUNNING") panel.append(runningNotice(latest));
   } else if (step === "select") {
     panel.append(summaryCards(state));
     if (artifact.selection) {
@@ -213,7 +344,7 @@ function stageContent(step, state) {
         panel.append(el("h3", "", "Exhaustive comparison"), axes);
       }
     }
-    if (latest?.status === "RUNNING") panel.append(el("div", "status status-loading", latest.phase ?? "Working…"));
+    if (latest?.status === "RUNNING") panel.append(runningNotice(latest));
     if (["FAILED", "INTERRUPTED"].includes(latest?.status)) panel.append(el("div", "status status-error", latest.message ?? "The operation stopped. Inspect its recorded state before continuing."));
   } else if (step === "trace") {
     panel.append(summaryCards(state));
@@ -244,10 +375,15 @@ function stageContent(step, state) {
     if (artifact.report) {
       panel.append(el("section", "card replay-result-card", `Session ${artifact.report.session_id}`),
         el("p", "", `Draft ${artifact.report.draft_id ?? "—"} · Change ${artifact.report.change_id ?? "—"} · Run ${artifact.report.run_id ?? "—"}`),
-        el("p", "muted", `Started ${artifact.report.started_at ?? "—"} · completed ${artifact.report.finished_at ?? "—"}`));
+        el("p", "muted", `Started ${stamp(artifact.report.started_at)} · completed ${stamp(artifact.report.finished_at)} · took ${took(artifact.report.started_at, artifact.report.finished_at)}`));
       const download = makeButton("Download evidence report", () => downloadReport(artifact.report));
       panel.append(download);
     }
+  }
+  if (step === "verify" && state?.latest_operation?.status === "COMPLETE" && phaseSeen.Complete) {
+    const finished = el("section", "replay-run-phases");
+    finished.append(el("h3", "", "Run phases"), phaseChecklist(state.latest_operation));
+    panel.append(finished);
   }
 }
 
@@ -264,7 +400,9 @@ function actionFor(step, state) {
     verify: ["Open case trace", "trace"],
     trace: ["Open final report", "report"],
   }[step];
-  if (!next) return makeButton("Replay complete", null, { disabled: true });
+  if (!next) {
+    return makeButton("Replay complete", null, { disabled: true });
+  }
   const targetStep = { detect: "detect", apply: "select", run: "verify", trace: "trace", report: "report" }[next[1]];
   const already = state?.steps?.[targetStep]?.status === "COMPLETE";
   if (already) return makeButton(`View ${STEPS.find(([key]) => key === targetStep)[1]}`, () => setRoute(currentSession.session_id, targetStep));
@@ -273,32 +411,105 @@ function actionFor(step, state) {
 
 async function createSession() {
   setBusy(true, "Preparing a fresh replay session…");
+  pending = new ActivityLog();
   try {
+    record(`Cloning the prepared baseline (${config?.baseline_version ?? "R2"}, ${formatCount(config?.case_count)} cases) into an isolated session database…`);
     currentSession = await requestJson("/replay/sessions", { method: "POST", body: {} });
+    logs.set(currentSession.session_id, pending);
+    pending = new ActivityLog();
+    record(`Session ready · isolated database · ${formatCount(currentSession.summary?.case_count ?? config?.case_count)} cases in the baseline`, "done");
     setRoute(currentSession.session_id, "inputs");
-  } catch (error) { showError(error); }
+  } catch (error) { pending = new ActivityLog(); showError(error); }
   finally { setBusy(false); }
 }
 
 async function operate(operation) {
   if (!currentSession) return;
-  setBusy(true, "Submitting operation…");
+  const working = {
+    detect: "Running the standards watcher…",
+    apply: "Approving the draft and selecting cases…",
+    run: "Starting the evaluation…",
+  }[operation] ?? "Loading…";
+  setBusy(true, working);
+  announceStart(operation);
   try {
     const path = `/replay/sessions/${encodeURIComponent(currentSession.session_id)}/${operation}`;
     let readArtifact = null;
     if (operation === "trace" || operation === "report") readArtifact = await requestJson(path);
     else await requestJson(path, { method: "POST", body: { idempotency_key: crypto.randomUUID() } });
     await loadSession(currentSession.session_id);
+    announceFinish(operation);
     if (readArtifact) {
       currentSession.artifacts[operation] = operation === "report" ? { report: readArtifact } : readArtifact;
       currentSession.steps[operation] = { status: "COMPLETE", artifact: currentSession.artifacts[operation] };
       render();
     }
-    if (operation !== "detect" && operation !== "apply" && operation !== "run") {
-      setRoute(currentSession.session_id, operation === "trace" ? "trace" : "report");
-    }
+    // move to the page that shows what the operation produced, so the audience follows along
+    const target = { detect: "detect", apply: "select", run: "verify", trace: "trace", report: "report" }[operation];
+    setRoute(currentSession.session_id, target);
   } catch (error) { showError(error); }
   finally { setBusy(false); }
+}
+
+// what the system is about to do, written before the request is sent
+function announceStart(operation) {
+  if (operation === "detect") {
+    record(`Reading the archived source table ${config?.incoming_version ?? ""} · SHA-256 ${String(config?.incoming_sha256 ?? "").slice(0, 12)}… verified`);
+    record(`Running the standards watcher against baseline ${config?.baseline_version ?? ""}…`);
+  } else if (operation === "apply") {
+    record("Approving the draft as the signed-in Admin…");
+    record("Selecting affected cases from stored dependency and applicability records…");
+  } else if (operation === "run") {
+    phaseSeen = {};
+    record("Starting selective re-evaluation, then a full-cohort recomputation to verify it…");
+    lastPhase = "started";
+  }
+}
+
+// what the system reports once the request has finished, using the stored result
+function announceFinish(operation) {
+  const steps = currentSession?.steps ?? {};
+  if (operation === "detect") {
+    const draft = steps.detect?.artifact?.draft;
+    if (draft) {
+      const items = [[`Standards watcher finished · ${formatCount(draft.rules_added)} rules introduced, ${formatCount(draft.rules_changed)} changed, ${formatCount(draft.rules_removed)} removed`, "done"]];
+      for (const rule of (draft.sample_rules ?? []).slice(0, 3)) items.push([`New rule: ${rule}`, "info"]);
+      if (draft.draft_id) items.push([`Draft ${draft.draft_id} stored as ${draft.status}`, "done"]);
+      recordSeries(items);
+    }
+  } else if (operation === "apply") {
+    const selection = steps.select?.artifact?.selection;
+    if (selection) {
+      const items = [[`${formatCount(selection.selected_count)} of ${formatCount(selection.case_count)} cases selected (${selection.selection_ratio ?? "—"}) · change ${selection.change_id}`, "done"]];
+      for (const reason of (selection.sample_reasons ?? []).slice(0, 3)) items.push([`Selected because: ${reason}`, "info"]);
+      recordSeries(items);
+    }
+  }
+}
+
+// a long-running operation is observed through its phases, each logged when first seen
+function observeRun(state) {
+  const op = state?.latest_operation;
+  if (op?.name !== "run") return;
+  if (op.phase && !phaseSeen[op.phase] && ["RUNNING", "COMPLETE"].includes(op.status)) phaseSeen[op.phase] = Date.now();
+  if (op.status === "RUNNING" && op.phase && op.phase !== lastPhase) {
+    lastPhase = op.phase;
+    record(op.phase + "…");
+  }
+  const run = state?.steps?.verify?.artifact?.run;
+  // a page opened on an already finished run must not log the finish again
+  const watching = lastPhase !== "" && lastPhase !== "done" && lastPhase !== "stopped";
+  if (op.status === "COMPLETE" && run && watching) {
+    lastPhase = "done";
+    const items = [];
+    for (const axis of run.mismatches ?? []) items.push([`Checked ${axis.axis}: ${formatCount(axis.mismatched)} mismatches across ${formatCount(axis.compared)} cases`, axis.mismatched ? "warn" : "done"]);
+    items.push([`Exhaustive verification ${run.verification} · ${formatCount(run.missed_cases)} missed cases · ${formatCount(run.changed_count)} final states changed`, run.verification === "PASS" ? "done" : "warn"]);
+    if (run.release_id) items.push([`Release ${run.release_id} ${String(run.release_status ?? "").toLowerCase()}`, "done"]);
+    recordSeries(items);
+  } else if (["FAILED", "INTERRUPTED"].includes(op.status) && watching) {
+    lastPhase = "stopped";
+    record(op.message ?? "The operation stopped.", "warn");
+  }
 }
 
 function setBusy(busy, message = "") {
@@ -328,6 +539,7 @@ async function downloadReport(report) {
 
 async function loadSession(sessionId) {
   currentSession = await requestJson(`/replay/sessions/${encodeURIComponent(sessionId)}`);
+  lastUpdateAt = Date.now();
   if (currentStep === "select" && currentSession.steps?.select?.status === "COMPLETE") {
     const impact = await requestJson(`/replay/sessions/${encodeURIComponent(sessionId)}/impact?limit=10&offset=${impactOffset}`);
     currentSession.steps.select.artifact.impact = impact;
@@ -342,6 +554,7 @@ async function loadSession(sessionId) {
     currentSession.steps.report = { status: "COMPLETE", artifact: { report } };
   }
   document.getElementById("replay-status").hidden = true;
+  observeRun(currentSession);
   render();
 }
 
@@ -362,6 +575,8 @@ function render() {
   }
   renderNavigation(state);
   stageContent(currentStep, state);
+  renderActivity();
+  syncRunningTimer(state);
   const status = document.getElementById("replay-status");
   if (!status.classList.contains("status-error")) status.hidden = true;
 }

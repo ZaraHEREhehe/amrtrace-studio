@@ -1,0 +1,65 @@
+/* the live replay page: console, running progress, live badge and results card */
+.replay-console { margin: 0 0 16px; padding: 12px 14px 8px; border-radius: 12px; background: #0f2638; color: #cfe3ee; border: 1px solid #1f4259; }
+.replay-console.is-live { border-color: var(--teal); box-shadow: 0 0 0 1px var(--teal), 0 0 18px rgba(33, 148, 176, .25); }
+.replay-console-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.replay-console-title { font-weight: 700; font-size: 13px; color: #e6f2f8; }
+.replay-console-heartbeat { margin-left: auto; font-size: 12px; color: #7fa3b8; font-family: var(--mono); }
+.replay-live-badge { padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: .06em; background: #1f4259; color: #9bb9c9; }
+.replay-live-badge.on { background: #c0392b; color: #fff; animation: replay-pulse 1.4s ease-in-out infinite; }
+.replay-activity-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 178px; overflow-y: auto; scroll-behavior: smooth; }
+.replay-activity-line { display: grid; grid-template-columns: 70px 16px minmax(0, 1fr); gap: 8px; align-items: center; height: 34px; box-sizing: border-box; padding: 0 6px; border-radius: 4px; font-size: 13px; }
+.replay-activity-line > span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.replay-activity-time { color: #7fa3b8; font-family: var(--mono); font-size: 12px; }
+.replay-activity-mark { color: #6fc3d8; text-align: center; }
+.replay-activity-line.kind-done .replay-activity-mark { color: #4fd18b; }
+.replay-activity-line.kind-warn .replay-activity-mark { color: #ff8a80; }
+.replay-activity-line.fresh { animation: replay-line-in .45s ease-out; background: rgba(111, 195, 216, .12); }
+.replay-activity-empty { color: #7fa3b8; font-size: 13px; padding: 4px 6px; }
+.replay-activity-cursor { height: 34px; box-sizing: border-box; padding: 6px 6px 0 92px; color: #6fc3d8; animation: replay-blink 1s steps(2, start) infinite; }
+.replay-running { display: grid; gap: 8px; }
+.replay-running-row { display: flex; gap: 12px; align-items: baseline; }
+.replay-running-count { color: var(--text-2); font-size: 12px; }
+.replay-running-time { margin-left: auto; font-family: var(--mono); font-weight: 600; }
+.replay-progress { height: 6px; border-radius: 999px; background: #d6e6ee; overflow: hidden; }
+.replay-progress-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #2194b0, #6fc3d8, #2194b0); background-size: 200% 100%; transition: width .8s ease; animation: replay-shimmer 1.6s linear infinite; }
+.replay-step.running { border-color: var(--teal); animation: replay-step-pulse 1.4s ease-in-out infinite; }
+.replay-results-card p { margin: 6px 0 12px; }
+@keyframes replay-line-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes replay-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@keyframes replay-blink { to { visibility: hidden; } }
+@keyframes replay-shimmer { to { background-position: -200% 0; } }
+@keyframes replay-step-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(33, 148, 176, .45); } 50% { box-shadow: 0 0 0 5px rgba(33, 148, 176, 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .replay-live-badge.on, .replay-activity-cursor, .replay-progress-fill, .replay-step.running, .replay-activity-line.fresh { animation: none; }
+}
+
+/* the pipeline: steps are nodes joined by lines */
+.replay-steps { display: flex; align-items: flex-start; gap: 0; margin: 0 0 16px; padding: 14px 10px 10px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; }
+.replay-steps .replay-step { flex: 1 1 0; min-width: 0; min-height: 0; align-items: center; gap: 4px; padding: 0 4px; border: 0; border-radius: 8px; background: transparent; text-align: center; box-shadow: none; animation: none; }
+.replay-steps .replay-step.active { box-shadow: none; }
+.replay-steps .replay-step.active .replay-step-name { color: var(--teal); }
+.replay-node { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-0, #eef3f6); color: var(--text-2); font-weight: 700; font-size: 14px; }
+.replay-step.complete .replay-node { background: #e3f4ec; border-color: #16865d; color: #16865d; }
+.replay-step.active .replay-node { border: 2px solid var(--teal); color: var(--teal); }
+.replay-step.running .replay-node { border: 2px solid var(--teal); color: var(--teal); animation: replay-step-pulse 1.4s ease-in-out infinite; }
+.replay-step.failed .replay-node { background: #fbeaea; border-color: #bd565b; color: #bd565b; }
+.replay-link { flex: 0 0 28px; max-width: 56px; height: 2px; margin-top: 15px; background: var(--border); }
+.replay-link.done { background: #16865d; }
+.replay-link.running { background: repeating-linear-gradient(90deg, var(--teal) 0 6px, transparent 6px 12px); background-size: 24px 2px; animation: replay-link-flow .8s linear infinite; }
+.replay-checklist { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 0; }
+.replay-check { display: grid; grid-template-columns: 22px 1fr auto; gap: 8px; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.replay-check:last-child { border-bottom: 0; }
+.replay-check.done .replay-check-mark { color: #16865d; }
+.replay-check.active .replay-check-mark { color: var(--teal); animation: replay-pulse 1.4s ease-in-out infinite; }
+.replay-check.wait { color: var(--muted); }
+.replay-check-time { font-family: var(--mono); font-size: 12px; color: var(--text-2); }
+.replay-run-phases h3 { margin: 16px 0 4px; font-size: 14px; }
+@keyframes replay-link-flow { to { background-position: 24px 0; } }
+@media (max-width: 760px) { .replay-steps { flex-wrap: wrap; row-gap: 12px; } .replay-link { display: none; } .replay-steps .replay-step { flex: 1 1 30%; } }
+@media (prefers-reduced-motion: reduce) { .replay-link.running, .replay-check.active .replay-check-mark, .replay-step.running .replay-node { animation: none; } }
+
+/* the main action sits beside the replay environment, always at the top of the page */
+.replay-topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 16px; }
+.replay-topbar .replay-context { flex: 1 1 auto; min-width: 0; margin: 0; }
+.replay-topbar .replay-actions { flex: none; margin: 0; padding: 0; }
+@media (max-width: 900px) { .replay-topbar { flex-wrap: wrap; } }

@@ -65,16 +65,16 @@ services:
       PYTHONPATH: /app/src
       AMRTRACE_PG_HOST: db
       AMRTRACE_PG_PORT: "5432"
-      AMRTRACE_PG_USER: replay_api
-      AMRTRACE_PG_PASSWORD: ${REPLAY_API_PASSWORD:?Create deploy/replay/.env with start.ps1}
-      AMRTRACE_PG_DBNAME: amrtrace_replay_control
+      AMRTRACE_PG_USER: postgres
+      AMRTRACE_PG_PASSWORD: ${REPLAY_POSTGRES_PASSWORD:?Create deploy/replay/.env with start.ps1}
+      AMRTRACE_PG_DBNAME: amrtrace
       AMRTRACE_REPLAY_ENABLED: "true"
       AMRTRACE_REPLAY_BASE_DB: amrtrace_replay_baseline
       AMRTRACE_REPLAY_BASE_RELEASE: R2
       AMRTRACE_REPLAY_PROVISION_HOST: db
       AMRTRACE_REPLAY_PROVISION_PORT: "5432"
-      AMRTRACE_REPLAY_PROVISION_USER: replay_provision
-      AMRTRACE_REPLAY_PROVISION_PASSWORD: ${REPLAY_PROVISION_PASSWORD:?Create deploy/replay/.env with start.ps1}
+      AMRTRACE_REPLAY_PROVISION_USER: postgres
+      AMRTRACE_REPLAY_PROVISION_PASSWORD: ${REPLAY_POSTGRES_PASSWORD:?Create deploy/replay/.env with start.ps1}
       AMRTRACE_COPILOT_LOCAL_MODEL: ""
       AMRTRACE_COPILOT_LOCAL_URL: ""
       GROQ_API_KEY: ""
@@ -95,7 +95,7 @@ services:
       dockerfile: docker/Dockerfile.web
     restart: unless-stopped
     ports:
-      - "127.0.0.1:18090:80"
+      - "127.0.0.1:8080:80"
     depends_on:
       api:
         condition: service_healthy

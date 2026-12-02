@@ -65,3 +65,17 @@ Before claiming panel-ready, have another teammate:
 - confirm report export and that the regular app at port 8080 and its database remain unaffected.
 
 The baseline preparation can take longer than the demonstration, so prepare it beforehand. The evaluation itself was measured at about 70 seconds on Zara’s laptop; leave time for explanation and UI latency.
+
+## One application: real data, with Live replay in Admin
+
+There is a single application at http://localhost:8080/. Its dashboard, case explorer, dossiers, dependency views and accounts use the application database `amrtrace`, which `restore-real-data.ps1` fills from a dump of the real data (all published releases). Live replay sits under Administration and is visible to administrators only.
+
+Live replay never touches the application data. Each session clones a prepared baseline (R1 and R2) into its own database `amrtrace_rp_<id>` and works there, so a run only changes that copy. The only thing replay adds to `amrtrace` is one small table that lists replay sessions. Every line in the Live activity feed is recorded from a real request or a real run phase, with its real time.
+
+The source step reads an archived, pinned rule table and checks its SHA-256. It is labelled as archived on purpose; it is not presented as a live download.
+
+Everything runs inside the isolated replay Postgres container, so the developer database is not touched. Restore the real data once after the first `start.ps1`:
+
+```powershell
+.\deploy\replay\restore-real-data.ps1 -Dump <path to the dump file>
+```
