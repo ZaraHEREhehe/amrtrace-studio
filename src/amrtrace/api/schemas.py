@@ -419,6 +419,13 @@ class DrugSummary(BaseModel):
     discordant: int
 
 
+# how many cases currently hold one pairing of lab result and genetic evidence
+class EvidenceCount(BaseModel):
+    phenotype_state: str
+    genotype_state: str
+    count: int
+
+
 # the newest published release, what it was built from, and what it wrote
 class LatestReleaseSummary(BaseModel):
     release_id: str
@@ -436,6 +443,7 @@ class Summary(BaseModel):
     cases_with_state: int
     state_counts: list[StateCount]
     drugs: list[DrugSummary]
+    evidence_counts: list[EvidenceCount] = []
     labels_changed_cases: int
     latest_release: LatestReleaseSummary | None
 

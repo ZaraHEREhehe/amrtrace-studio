@@ -108,7 +108,7 @@ test("a wide lane wraps into rows that stay inside the drawing", () => {
     node_id: `G${String(index).padStart(2, "0")}`,
     node_version: "V1",
   }));
-  const model = buildGraphModel({ ...graph, nodes: [graph.nodes[1], ...many], edges: [] });
+  const model = buildGraphModel({ ...graph, nodes: [graph.nodes[1], ...many], edges: [] }, new Set(["genotype_evidence"]));
 
   for (const node of model.nodes) {
     assert.ok(node.x - NODE_W / 2 >= 0);

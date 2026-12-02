@@ -4308,3 +4308,41 @@ section.card:has(> #equivalence-detail) > .section-heading {
 .shift-arrow { color: #7c8fa3; font-weight: 600; }
 .shift-change { margin-left: auto; }
 @media (max-width: 760px) { .shift-change { margin-left: 0; width: 100%; } }
+
+/* evidence heatmap on the dashboard */
+.heatmap { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 4px; }
+.heatmap th { padding: 6px; border: 0; background: none; color: var(--navy); font-size: 0.85rem; font-weight: 600; letter-spacing: 0; text-transform: none; text-align: left; }
+.heatmap thead th { text-align: center; }
+.heatmap thead th:first-child { width: 22%; text-align: left; }
+.heatmap td { padding: 0; }
+.heat-cell { position: relative; display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.heat-0 { background: #f1f5f9; color: #5b6b7c; }
+.heat-1 { background: #dbe6ef; color: #0b3a5b; }
+.heat-2 { background: #b7cde0; color: #0b3a5b; }
+.heat-3 { background: #7ea3c3; color: #0b3a5b; }
+.heat-4 { background: #3f6f98; color: #ffffff; }
+.heat-5 { background: #0b3a5b; color: #ffffff; }
+.heat-cell:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+.heat-cell .chart-tip { left: 50%; transform: translate(-50%, 3px); }
+.heat-cell:hover .chart-tip, .heat-cell:focus-visible .chart-tip { opacity: 1; transform: translate(-50%, 0); }
+.heat-cell .chart-tip::after { left: calc(50% - 5px); }
+@media (max-width: 760px) { .heatmap { border-spacing: 3px; } .heatmap th { font-size: 0.7rem; padding: 2px; overflow-wrap: anywhere; } .heat-cell { min-height: 44px; font-size: 0.8rem; } }
+.heatmap tr, .heatmap tr:hover, .heatmap th, .heatmap td { background: transparent; }
+
+/* dependency graph toolbar */
+.graph-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; font-size: 0.85rem; }
+.graph-node-group rect { stroke-width: 2; stroke-dasharray: 5 3; }
+
+/* dependency view: field and button on one row, graph facts as one quiet line */
+#dependency-form { flex-wrap: nowrap; }
+#dependency-form .field { flex: 1 1 340px; min-width: 0; }
+.graph-facts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 0 0 10px; font-size: 0.85rem; }
+.graph-fact { display: inline-flex; gap: 6px; align-items: baseline; }
+@media (max-width: 720px) { #dependency-form { flex-wrap: wrap; } }
+
+/* cases behind a Sankey route: a table like the case explorer, whole-row hover */
+.sankey-case-table td { padding: 8px 10px; font-size: 13px; }
+.sankey-case-table th { padding: 8px 10px; white-space: nowrap; }
+.sankey-case-table tbody tr:hover { background: var(--row-hover); }
+.sankey-case-table a { font-family: var(--mono); font-size: 12px; color: var(--teal); text-decoration: none; }
+.sankey-case-table a:hover { text-decoration: underline; }
