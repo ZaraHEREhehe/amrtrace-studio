@@ -63,3 +63,7 @@
 .replay-topbar .replay-context { flex: 1 1 auto; min-width: 0; margin: 0; }
 .replay-topbar .replay-actions { flex: none; margin: 0; padding: 0; }
 @media (max-width: 900px) { .replay-topbar { flex-wrap: wrap; } }
+
+/* the separate button that starts a new session, kept apart from the stage actions */
+.replay-new { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 12px; }
+.replay-new-note { color: var(--text-2); font-size: 0.85rem; }

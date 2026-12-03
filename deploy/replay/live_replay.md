@@ -31,6 +31,10 @@ The frozen case evidence comes from local V1 files and is held constant during r
 4. Open `http://localhost:8080/`, sign in, choose **Live replay**, and prepare a fresh session before starting the five-minute story.
 5. Stop the isolated services with `deploy/replay/stop.ps1`. It preserves the database volume and saved replay history.
 
+## Keeping the demo going
+
+The replay session lives on the server, so a run carries on while you visit other pages. When you open **Live replay** again, the page returns to the same session at the stage you left, or at the stage an operation finished on while you were away, and shows the final results of that stage. The browser remembers the session id, so a reload does the same. **Prepare fresh replay** is a separate button next to the session id. It asks for a second click, starts a new isolated session, and leaves the earlier one saved on the server.
+
 ## Demo scenario and flow
 
 The scenario compares the published `CLSI_M100_ED32` baseline with the pinned historical `CLSI_M100_ED32_VET01S_ED7` table, using the frozen V1 evidence. The source table’s SHA-256 is shown in the app. It is an archived veterinary-policy scenario, not a statement about current clinical guidance.

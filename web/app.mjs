@@ -62,7 +62,7 @@ import {
   NODE_H,
   NODE_W,
   buildGraphModel,
-  groupableTypes,
+  groupableKinds,
   formatEdgeLabel,
   formatNodeDetails,
   legendKinds,
@@ -1054,6 +1054,43 @@ function renderGraph(
     svg.append(path);
   }
 
+  // each open colour has a header with a button that closes just that colour
+  for (const header of model.headers) {
+    const text = `Close ${header.label} (${formatCount(header.count)} nodes)`;
+    const width = Math.min(520, 46 + text.length * 6.6);
+    const close = svgElement("g", {
+      class: "graph-group-close",
+      tabindex: "0",
+      role: "button",
+      "aria-label": text,
+    });
+    const pill = svgElement("rect", {
+      x: header.x,
+      y: header.y - 11,
+      width,
+      height: 22,
+      rx: "11",
+      fill: header.kind.fill,
+      stroke: header.kind.stroke,
+    });
+    const caption = svgElement("text", { x: header.x + 14, y: header.y + 4, class: "graph-group-close-text", fill: header.kind.text });
+    caption.textContent = `▲ ${text}`;
+    const collapse = () => {
+      const next = new Set(expanded);
+      next.delete(header.kindKey);
+      renderGraph(subgraph, container, inspector, markerId, next);
+    };
+    close.addEventListener("click", collapse);
+    close.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        collapse();
+      }
+    });
+    close.append(pill, caption);
+    svg.append(close);
+  }
+
   for (const node of model.nodes) {
     const group = svgElement("g", {
       class: node.group ? "graph-node graph-node-group" : "graph-node",
@@ -1102,7 +1139,7 @@ function renderGraph(
     const select = () => {
       // a grouped box opens its nodes; any other node is inspected
       if (node.group) {
-        renderGraph(subgraph, container, inspector, markerId, new Set([...expanded, node.node_type]));
+        renderGraph(subgraph, container, inspector, markerId, new Set([...expanded, node.kindKey]));
         return;
       }
       for (const other of svg.querySelectorAll(".graph-node.selected")) {
@@ -1126,7 +1163,7 @@ function renderGraph(
 
   container.append(svg);
 
-  const groupable = groupableTypes(subgraph);
+  const groupable = groupableKinds(subgraph);
   if (groupable.length) {
     const grouped = model.nodes.filter((node) => node.group).length;
     const toolbar = make("div", { className: "graph-toolbar" });
@@ -1134,20 +1171,49 @@ function renderGraph(
       make("span", {
         className: "muted",
         text: grouped
-          ? `Similar nodes are grouped: ${formatCount(subgraph.nodes.length)} nodes in ${formatCount(model.nodes.length)} boxes. Select a grouped box to open it.`
+          ? `Crowded colours are grouped: ${formatCount(subgraph.nodes.length)} nodes in ${formatCount(model.nodes.length)} boxes. Select a grouped box to open it.`
           : "Every node is shown.",
       }),
     );
 
-    const toggle = make("button", {
-      className: "button",
-      text: grouped ? "Open all groups" : "Group similar nodes",
-      attributes: { type: "button" },
+    const actions = make("div", { className: "graph-toolbar-actions" });
+    const openAll = make("button", { className: "button", text: "Open all", attributes: { type: "button" } });
+    openAll.disabled = grouped === 0;
+    openAll.addEventListener("click", () => {
+      renderGraph(subgraph, container, inspector, markerId, new Set(groupable.map((item) => item.key)));
     });
-    toggle.addEventListener("click", () => {
-      renderGraph(subgraph, container, inspector, markerId, grouped ? new Set(groupable) : new Set());
+    const closeAll = make("button", { className: "button", text: "Close all", attributes: { type: "button" } });
+    closeAll.disabled = grouped === groupable.length;
+    closeAll.addEventListener("click", () => {
+      renderGraph(subgraph, container, inspector, markerId, new Set());
     });
-    toolbar.append(toggle);
+    actions.append(openAll, closeAll);
+    toolbar.append(actions);
+
+    // one switch per colour, so each group opens and closes on its own
+    const chips = make("div", { className: "graph-chips" });
+    for (const item of groupable) {
+      const isOpen = expanded.has(item.key);
+      const chip = make("button", {
+        className: isOpen ? "graph-chip open" : "graph-chip",
+        attributes: { type: "button", "aria-pressed": String(isOpen), title: isOpen ? "Close this group" : "Open this group" },
+      });
+      const swatch = make("span", { className: "graph-chip-swatch" });
+      swatch.style.background = item.kind.fill;
+      swatch.style.borderColor = item.kind.stroke;
+      chip.append(swatch, make("span", { text: `${item.label} · ${formatCount(item.count)}` }), make("span", { className: "graph-chip-state", text: isOpen ? "open" : "closed" }));
+      chip.addEventListener("click", () => {
+        const next = new Set(expanded);
+        if (isOpen) {
+          next.delete(item.key);
+        } else {
+          next.add(item.key);
+        }
+        renderGraph(subgraph, container, inspector, markerId, next);
+      });
+      chips.append(chip);
+    }
+    toolbar.append(chips);
     container.prepend(toolbar);
   }
 }

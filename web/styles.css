@@ -4369,6 +4369,16 @@ section.card:has(> #equivalence-detail) > .section-heading {
 /* dependency graph toolbar */
 .graph-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; font-size: 0.85rem; }
 .graph-node-group rect { stroke-width: 2; stroke-dasharray: 5 3; }
+.graph-toolbar-actions { display: flex; gap: 8px; }
+.graph-chips { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; }
+.graph-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border: 1px solid var(--border, #d6dde8); border-radius: 999px; background: #fff; color: inherit; font: inherit; font-size: 0.82rem; cursor: pointer; }
+.graph-chip:hover { border-color: #94a3b8; }
+.graph-chip.open { background: #f1f5f9; font-weight: 600; }
+.graph-chip-swatch { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid; }
+.graph-chip-state { color: #64748b; font-weight: 400; }
+.graph-group-close { cursor: pointer; }
+.graph-group-close-text { font-size: 11.5px; font-weight: 600; }
+.graph-group-close:hover rect, .graph-group-close:focus rect { stroke-width: 2; }
 
 /* dependency view: field and button on one row, graph facts as one quiet line */
 #dependency-form { flex-wrap: nowrap; }

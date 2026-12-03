@@ -1,5 +1,6 @@
 import { requestJson } from "./api.mjs";
 import { routeHash } from "./ids.mjs";
+import { clearResume, readResume, resumeStep, writeResume } from "./replay_resume.mjs";
 import { ActivityLog, activityFromSession, ago, clock, countAt, elapsed, phaseProgress, phaseRows, RUN_PHASES, stamp, stepNote, took } from "./replay_activity.mjs";
 
 const STEPS = [
@@ -23,6 +24,10 @@ let phaseSeen = {};
 // the value each metric last showed, so a changed number counts up instead of jumping
 const shownMetrics = new Map();
 let shownSession = "";
+// the stage an operation finished on while the user was looking at another page
+let advanceTo = null;
+// true while the "prepare fresh replay" button waits for a second click
+let confirmingNew = false;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -38,6 +43,28 @@ function replayPath(sessionId, step) {
 function setRoute(sessionId, step) {
   const hash = replayPath(sessionId, step);
   if (location.hash !== hash) location.hash = hash;
+}
+
+// true while the replay page is the one on screen
+function replayActive() {
+  const page = document.querySelector('[data-view="replay"]');
+  return Boolean(page) && !page.hidden;
+}
+
+// keep the session and stage so the page can come back to them later
+function remember() {
+  if (currentSession?.session_id) writeResume({ sessionId: currentSession.session_id, step: currentStep, advanceTo });
+}
+
+// move to the page an operation produced, or hold it for later when the user is on another page
+function goTo(sessionId, step) {
+  if (replayActive()) {
+    advanceTo = null;
+    setRoute(sessionId, step);
+  } else {
+    advanceTo = step;
+  }
+  remember();
 }
 
 function formatCount(value) {
@@ -182,6 +209,24 @@ function stageStatus(state, key) {
     return active.status.charAt(0) + active.status.slice(1).toLowerCase();
   }
   return state?.steps?.[key]?.status ?? "Not started";
+}
+
+// starting over is its own control, with a second click, so a stray click never drops the session on screen
+function newReplayControl(state) {
+  const box = el("span", "replay-new");
+  const running = state?.latest_operation?.status === "RUNNING";
+  if (!confirmingNew) {
+    const open = makeButton("Prepare fresh replay", () => { confirmingNew = true; render(); }, { secondary: true, disabled: running || config?.ready === false });
+    open.title = running ? "Wait for the current run to finish" : "Start a new isolated session. The current one stays saved.";
+    box.append(open);
+    return box;
+  }
+  box.append(
+    el("span", "replay-new-note", "Start a new session? This one stays saved."),
+    makeButton("Yes, prepare it", () => void createSession()),
+    makeButton("Cancel", () => { confirmingNew = false; render(); }, { secondary: true }),
+  );
+  return box;
 }
 
 function renderNavigation(state) {
@@ -418,9 +463,12 @@ async function createSession() {
     logs.set(currentSession.session_id, pending);
     pending = new ActivityLog();
     record(`Session ready · isolated database · ${formatCount(currentSession.summary?.case_count ?? config?.case_count)} cases in the baseline`, "done");
+    advanceTo = null;
+    currentStep = "inputs";
+    remember();
     setRoute(currentSession.session_id, "inputs");
   } catch (error) { pending = new ActivityLog(); showError(error); }
-  finally { setBusy(false); }
+  finally { confirmingNew = false; setBusy(false); }
 }
 
 async function operate(operation) {
@@ -446,7 +494,7 @@ async function operate(operation) {
     }
     // move to the page that shows what the operation produced, so the audience follows along
     const target = { detect: "detect", apply: "select", run: "verify", trace: "trace", report: "report" }[operation];
-    setRoute(currentSession.session_id, target);
+    goTo(currentSession.session_id, target);
   } catch (error) { showError(error); }
   finally { setBusy(false); }
 }
@@ -564,6 +612,7 @@ function render() {
   header.replaceChildren();
   header.append(el("span", "badge badge-warning", "Replay environment"),
     el("span", "replay-context-copy", `${config?.scenario_label ?? "Historical VET01S introduction"} · ${config?.baseline_version ?? "CLSI_M100_ED32"} → ${config?.incoming_version ?? "CLSI_M100_ED32_VET01S_ED7"} · ${state?.session_id ?? "New session"}`));
+  if (state) header.append(newReplayControl(state));
   const actions = document.getElementById("replay-stage-actions");
   actions.replaceChildren();
   const prevIndex = STEP_INDEX.get(currentStep) - 1;
@@ -577,6 +626,7 @@ function render() {
   stageContent(currentStep, state);
   renderActivity();
   syncRunningTimer(state);
+  remember();
   const status = document.getElementById("replay-status");
   if (!status.classList.contains("status-error")) status.hidden = true;
 }
@@ -593,29 +643,54 @@ export async function initReplay() {
 }
 
 export async function applyReplayRoute(routeId = null) {
-  const [sessionId, requestedStep = "inputs"] = routeId ? routeId.split("/") : [];
-  currentStep = STEP_INDEX.has(requestedStep) ? requestedStep : "inputs";
+  const [routeSession, requestedStep = "inputs"] = routeId ? routeId.split("/") : [];
   const status = document.getElementById("replay-status");
   status.hidden = true;
   status.textContent = "";
   if (!config) await initReplay();
   if (!config?.enabled) {
+    currentStep = "inputs";
     showError(new Error("Live replay is not available on this server. It runs only in the replay stack (deploy/replay/start.ps1), where administrators find it under Administration."));
     return;
   }
-  if (sessionId) {
-    try {
-      await loadSession(sessionId);
-      const furthest = stageIndex(currentSession, currentStep);
-      const reportReady = currentStep === "report" && currentSession.steps?.verify?.status === "COMPLETE";
-      if (STEP_INDEX.get(currentStep) > furthest + 1 && !reportReady) {
-        currentStep = STEPS[Math.min(furthest + 1, STEPS.length - 1)][0];
-        setRoute(sessionId, currentStep);
-      }
+  // opening the page with no session in the address brings back the last one, at the stage it reached
+  if (!routeSession) {
+    const resume = readResume();
+    const sessionId = currentSession?.session_id ?? resume?.sessionId;
+    if (sessionId) {
+      const keys = STEPS.map(([key]) => key);
+      const step = resumeStep(currentSession ? { step: currentStep, advanceTo } : resume, keys);
+      advanceTo = null;
+      setRoute(sessionId, step);
+      return;
     }
-    catch (error) { currentSession = null; showError(error); render(); }
-  } else {
     currentSession = null;
+    currentStep = "inputs";
+    render();
+    return;
+  }
+  currentStep = STEP_INDEX.has(requestedStep) ? requestedStep : "inputs";
+  advanceTo = null;
+  try {
+    await loadSession(routeSession);
+    const furthest = stageIndex(currentSession, currentStep);
+    const reportReady = currentStep === "report" && currentSession.steps?.verify?.status === "COMPLETE";
+    if (STEP_INDEX.get(currentStep) > furthest + 1 && !reportReady) {
+      currentStep = STEPS[Math.min(furthest + 1, STEPS.length - 1)][0];
+      setRoute(routeSession, currentStep);
+    }
+  } catch (error) {
+    // a session the server no longer has is forgotten, and the page starts fresh
+    if (error?.status === 404) {
+      clearResume();
+      currentSession = null;
+      currentStep = "inputs";
+      setRoute(null, "inputs");
+      render();
+      return;
+    }
+    currentSession = null;
+    showError(error);
     render();
   }
 }
