@@ -9,6 +9,7 @@ const LANE_GAP = 44;
 const WIDTH = 1040;
 const PAD_X = 30;
 const TOP = 10;
+const HEADER_H = 30;
 const MAX_COLS = Math.floor((WIDTH - 2 * PAD_X + GAP_X) / (NODE_W + GAP_X));
 
 // what each kind of node is called and how it is coloured, matching the prototype's legend
@@ -34,19 +35,27 @@ const LANES = [
 ];
 
 
-export function nodeKind(nodeType) {
+// the colour group a node type belongs to: its own key, or one of the two shared version colours
+export function nodeKindKey(nodeType) {
   if (NODE_KINDS[nodeType]) {
-    return NODE_KINDS[nodeType];
+    return nodeType;
   }
-  return RULE_VERSION_TYPES.has(nodeType) ? NODE_KINDS.rule_version : NODE_KINDS.tool_version;
+  return RULE_VERSION_TYPES.has(nodeType) ? "rule_version" : "tool_version";
 }
+
+
+export function nodeKind(nodeType) {
+  return NODE_KINDS[nodeKindKey(nodeType)];
+}
+
+
+// the kinds in drawing order, which is also the order of the legend
+const KIND_ORDER = ["case", "ast_evidence", "genotype_evidence", "interpretation_rule", "mapping_rule", "rule_version", "tool_version"];
 
 
 // the legend lists each kind once, in drawing order
 export function legendKinds() {
-  return ["case", "ast_evidence", "genotype_evidence", "interpretation_rule", "mapping_rule", "rule_version", "tool_version"].map(
-    (key) => ({ key, ...NODE_KINDS[key] }),
-  );
+  return KIND_ORDER.map((key) => ({ key, ...NODE_KINDS[key] }));
 }
 
 
@@ -64,6 +73,7 @@ function compareText(a, b) {
 function nodeOrder(a, b) {
   return (
     laneOf(a.node_type) - laneOf(b.node_type) ||
+    KIND_ORDER.indexOf(nodeKindKey(a.node_type)) - KIND_ORDER.indexOf(nodeKindKey(b.node_type)) ||
     compareText(a.node_type, b.node_type) ||
     compareText(a.node_id, b.node_id) ||
     compareText(a.node_version, b.node_version) ||
@@ -115,28 +125,35 @@ function edgePath(source, target) {
 }
 
 
-// a type with several nodes shows as one box until it is opened
+// a colour is grouped only when it has more than this many nodes
+export const GROUP_AFTER = 5;
+
+
+// every crowded colour shows as one box until that colour is opened
 function groupNodes(nodes, expanded) {
-  const byType = new Map();
+  const byKind = new Map();
   for (const node of nodes) {
-    byType.set(node.node_type, [...(byType.get(node.node_type) ?? []), node]);
+    const kindKey = nodeKindKey(node.node_type);
+    byKind.set(kindKey, [...(byKind.get(kindKey) ?? []), node]);
   }
 
   const shown = [];
   const groupOf = new Map();
-  for (const [type, members] of byType) {
-    if (members.length < 2 || expanded.has(type)) {
+  for (const [kindKey, members] of byKind) {
+    if (members.length <= GROUP_AFTER || expanded.has(kindKey)) {
       shown.push(...members);
       continue;
     }
 
-    const key = `group:${type}`;
+    const key = `group:${kindKey}`;
     shown.push({
       key,
-      node_type: type,
-      node_id: type.replaceAll("_", " "),
+      // the first member's type places the box in its lane and gives it the colour
+      node_type: members[0].node_type,
+      node_id: NODE_KINDS[kindKey].label,
       node_version: null,
       group: true,
+      kindKey,
       members,
       count: members.length,
     });
@@ -171,13 +188,19 @@ function joinEdges(edges, groupOf) {
 }
 
 
-// types that have several nodes, so they can be grouped or opened
-export function groupableTypes(subgraph) {
+// colours that have many nodes, so each can be grouped or opened on its own
+export function groupableKinds(subgraph) {
   const counts = new Map();
   for (const node of subgraph?.nodes ?? []) {
-    counts.set(node.node_type, (counts.get(node.node_type) ?? 0) + 1);
+    const kindKey = nodeKindKey(node.node_type);
+    counts.set(kindKey, (counts.get(kindKey) ?? 0) + 1);
   }
-  return [...counts].filter(([, count]) => count > 1).map(([type]) => type);
+  return KIND_ORDER.filter((key) => (counts.get(key) ?? 0) > GROUP_AFTER).map((key) => ({
+    key,
+    label: NODE_KINDS[key].label,
+    count: counts.get(key),
+    kind: NODE_KINDS[key],
+  }));
 }
 
 
@@ -190,7 +213,12 @@ export function buildGraphModel(subgraph, expanded = new Set()) {
   const ordered = [...shown].sort(nodeOrder);
   const positioned = [];
   const lanes = [];
+  const headers = [];
   let y = TOP + NODE_H / 2;
+
+  // a crowded colour that is open gets a header with a button to close it again
+  const kindCounts = new Map(groupableKinds(subgraph).map((item) => [item.key, item.count]));
+  const openKinds = new Set([...expanded].filter((key) => kindCounts.has(key)));
 
   LANES.forEach((lane, laneIndex) => {
     const members = ordered.filter((node) => laneOf(node.node_type) === laneIndex);
@@ -200,24 +228,53 @@ export function buildGraphModel(subgraph, expanded = new Set()) {
 
     lanes.push({ key: lane.key, label: lane.label, y: y - NODE_H / 2 - 8 });
 
-    // each lane wraps into rows, and every row is centred
-    for (let start = 0; start < members.length; start += MAX_COLS) {
-      const row = members.slice(start, start + MAX_COLS);
-      const rowWidth = row.length * NODE_W + (row.length - 1) * GAP_X;
-      const firstX = (WIDTH - rowWidth) / 2 + NODE_W / 2;
+    // an open colour is its own run under a header; the other nodes share runs
+    const runs = [];
+    for (const node of members) {
+      const kindKey = nodeKindKey(node.node_type);
+      const open = openKinds.has(kindKey);
+      const last = runs[runs.length - 1];
+      if (last && open && last.kindKey === kindKey) {
+        last.nodes.push(node);
+      } else if (last && !open && !last.kindKey) {
+        last.nodes.push(node);
+      } else {
+        runs.push({ kindKey: open ? kindKey : null, nodes: [node] });
+      }
+    }
 
-      row.forEach((node, index) => {
-        positioned.push({
-          ...node,
-          x: firstX + index * (NODE_W + GAP_X),
-          y,
-          label: node.group ? node.node_id : nodeLabel(node),
-          subtitle: node.group ? `${node.count} nodes · select to open` : nodeSubtitle(node),
-          kind: nodeKind(node.node_type),
+    for (const run of runs) {
+      if (run.kindKey) {
+        headers.push({
+          kindKey: run.kindKey,
+          label: NODE_KINDS[run.kindKey].label,
+          count: kindCounts.get(run.kindKey),
+          kind: NODE_KINDS[run.kindKey],
+          x: PAD_X,
+          y: y - NODE_H / 2 + HEADER_H / 2,
         });
-      });
+        y += HEADER_H;
+      }
 
-      y += NODE_H + GAP_Y;
+      // each run wraps into rows, and every row is centred
+      for (let start = 0; start < run.nodes.length; start += MAX_COLS) {
+        const row = run.nodes.slice(start, start + MAX_COLS);
+        const rowWidth = row.length * NODE_W + (row.length - 1) * GAP_X;
+        const firstX = (WIDTH - rowWidth) / 2 + NODE_W / 2;
+
+        row.forEach((node, index) => {
+          positioned.push({
+            ...node,
+            x: firstX + index * (NODE_W + GAP_X),
+            y,
+            label: node.group ? `${node.count} nodes` : nodeLabel(node),
+            subtitle: node.group ? "select to open" : nodeSubtitle(node),
+            kind: nodeKind(node.node_type),
+          });
+        });
+
+        y += NODE_H + GAP_Y;
+      }
     }
 
     y += LANE_GAP - GAP_Y;
@@ -241,6 +298,7 @@ export function buildGraphModel(subgraph, expanded = new Set()) {
     nodes: positioned,
     edges,
     lanes,
+    headers,
   };
 }
 
