@@ -33,6 +33,17 @@ sudo docker compose --env-file /opt/amrtrace-studio/image.env -f /opt/amrtrace-s
 sudo docker compose --env-file /opt/amrtrace-studio/image.env -f /opt/amrtrace-studio/compose.ghcr.yml up -d --no-build
 ```
 
+### Language model key (Groq)
+
+The Review Copilot and Ask AMRTrace ask Groq first (D-27, amended 2026-12-04). The images never contain the key: the API reads `GROQ_API_KEY` from `/opt/amrtrace-studio/runtime.env`, next to the database settings. Add one line `GROQ_API_KEY=` followed by the key, with **no quotes and no spaces**: `compose.ghcr.yml` reads the file with `format: raw`, so quotes would become part of the key and Groq would answer 401. Optional lines in the same file: `AMRTRACE_COPILOT_HOSTED_MODEL` (empty means `openai/gpt-oss-20b`) and `AMRTRACE_COPILOT_PROVIDER` (empty means `groq`). The poller recreates the containers only when `main` changes, so after editing `runtime.env` recreate them once:
+
+```sh
+sudo docker compose --env-file /opt/amrtrace-studio/image.env -f /opt/amrtrace-studio/compose.ghcr.yml up -d --no-build --pull never --force-recreate api
+sudo docker compose --env-file /opt/amrtrace-studio/image.env -f /opt/amrtrace-studio/compose.ghcr.yml exec -T api python -c "from amrtrace.copilot import provider_from_env, rewriters_from_env; print(provider_from_env(), [r.name for r in rewriters_from_env()])"
+```
+
+The second command prints the models in the order they are asked (never the key), for example `groq ['hosted:openai/gpt-oss-20b']`. An empty list means the key did not reach the container.
+
 Install the poller and rollback helper as root-owned mode-0750 files, install the systemd units and enable the timer **only after** validating current app health and saving a verified `main.baseline` / last-good image. Set up Caddy separately with HTTP 80/HTTPS 443, secure authentication, persistent /data and /config, and configure Azure NSG inbound rules. A fresh install is not yet fully scripted end-to-end.
 
 ## Health and security verification

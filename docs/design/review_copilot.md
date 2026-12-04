@@ -26,9 +26,10 @@ Only stored records, all of which the dossier already shows:
 2. **An optional language model only rewords** (`copilot/language_model.py`). It gets the template sentences and must
    return the same number in the same order. A reworded sentence keeps its template's sources, and it is kept only if
    it carries exactly the identifiers and numbers of its template; otherwise the template sentence is shown. If no
-   model answers, the templates stand. Order: a local model served by Ollama (`AMRTRACE_COPILOT_LOCAL_MODEL`), then
-   the free hosted fallback (`GROQ_API_KEY`, model `openai/gpt-oss-20b` unless `AMRTRACE_COPILOT_HOSTED_MODEL` names
-   another; Groq retires models, so the name is a setting). Keys live in `.env`, never in the repository. Each
+   model answers, the templates stand. Order (since 2026-12-04): Groq first (`GROQ_API_KEY`, model
+   `openai/gpt-oss-20b` unless `AMRTRACE_COPILOT_HOSTED_MODEL` names another; Groq retires models, so the name is a
+   setting), then a local model served by Ollama (`AMRTRACE_COPILOT_LOCAL_MODEL`) as the fallback.
+   `AMRTRACE_COPILOT_PROVIDER=ollama` asks Ollama first instead, and `templates` asks no model. Keys live in `.env`, never in the repository. Each
    summary's notes (in the API response and the stored row) say which model was used or why it was not.
 
 ## The narrative on top of the trace (I-29)
@@ -143,7 +144,7 @@ the generated label and notes. Asking writes nothing and needs no sign-in, like 
 - **`template`**: the question names a topic (why it changed, evidence, rules, versions, review, which change), and
   the sentences on that topic are the answer. A configured model may reword them under the I-19 rule: a sentence
   that loses or adds an identifier or number goes back to its template. The mode is then `local` or `hosted`.
-- **`local` / `hosted`**: no topic matched and a model is configured (same order as D-27: Ollama, then Groq). The
+- **`local` / `hosted`**: no topic matched and a model is configured (same order as D-27: Groq first by default, then Ollama). The
   model gets the numbered records only and must cite them. A sentence is kept only if it cites records that exist
   and every identifier and number in it appears in those records; the rest are dropped and the notes say how many.
 - **`records_only`**: no topic matched and no model answered. The answer is the retrieved records themselves.
