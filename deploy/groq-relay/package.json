@@ -1,0 +1,6 @@
+{
+  "name": "amrtrace-groq-relay",
+  "private": true,
+  "description": "Passes AMRTrace Studio's Groq calls on from a US region (the Azure VM's region is refused by Groq)",
+  "engines": { "node": ">=20" }
+}

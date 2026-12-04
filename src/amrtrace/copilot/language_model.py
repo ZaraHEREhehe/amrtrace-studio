@@ -9,6 +9,8 @@ works offline.
 Which models are asked, and in which order, is configured in the environment (.env or the server's runtime.env,
 never the repository):
     GROQ_API_KEY                   Groq, the hosted model and the default (AMRTRACE_COPILOT_HOSTED_MODEL picks the model)
+    AMRTRACE_COPILOT_HOSTED_URL    where Groq's API is reached; empty means https://api.groq.com. Set it to a relay
+                                   (deploy/groq-relay) when the server's region is refused by Groq (HTTP 403)
     AMRTRACE_COPILOT_LOCAL_MODEL   a local model served by Ollama (AMRTRACE_COPILOT_LOCAL_URL, default port 11434)
     AMRTRACE_COPILOT_PROVIDER      which one is asked first: "groq" (the default: Groq, then Ollama if it is set),
                                    "ollama" (Ollama, then Groq if a key is set) or "templates" (no model)
@@ -28,7 +30,9 @@ from typing import Protocol
 from .templates import CopilotSummary
 
 DEFAULT_LOCAL_URL = "http://127.0.0.1:11434"
-HOSTED_URL = "https://api.groq.com/openai/v1/chat/completions"
+HOSTED_BASE_URL = "https://api.groq.com"
+CHAT_PATH = "/openai/v1/chat/completions"
+HOSTED_URL = HOSTED_BASE_URL + CHAT_PATH
 # Groq retires models; AMRTRACE_COPILOT_HOSTED_MODEL overrides this without a code change (GET /openai/v1/models lists them)
 DEFAULT_HOSTED_MODEL = "openai/gpt-oss-20b"
 TIMEOUT_SECONDS = 20
@@ -158,6 +162,16 @@ _PROVIDER_NAMES = {
 }
 
 
+def hosted_url(base: str | None) -> str:
+    """The chat completions URL for a base address: Groq's own when empty; a full URL is kept as it is."""
+    base = (base or "").strip().rstrip("/")
+    if not base:
+        return HOSTED_URL
+    if base.endswith("/chat/completions"):
+        return base
+    return base + CHAT_PATH
+
+
 def provider_from_env(env: Mapping[str, str] | None = None) -> str:
     """The provider asked first: AMRTRACE_COPILOT_PROVIDER, Groq when it is empty or not a known name."""
     env = os.environ if env is None else env
@@ -175,7 +189,7 @@ def rewriters_from_env(env: Mapping[str, str] | None = None) -> list[Rewriter]:
     api_key = (env.get("GROQ_API_KEY") or "").strip()
     if api_key:
         hosted.append(HostedRewriter(api_key, (env.get("AMRTRACE_COPILOT_HOSTED_MODEL") or "").strip()
-                                     or DEFAULT_HOSTED_MODEL))
+                                     or DEFAULT_HOSTED_MODEL, hosted_url(env.get("AMRTRACE_COPILOT_HOSTED_URL"))))
     if (env.get("AMRTRACE_COPILOT_LOCAL_MODEL") or "").strip():
         local.append(LocalRewriter(env["AMRTRACE_COPILOT_LOCAL_MODEL"].strip(),
                                    (env.get("AMRTRACE_COPILOT_LOCAL_URL") or "").strip() or DEFAULT_LOCAL_URL))
