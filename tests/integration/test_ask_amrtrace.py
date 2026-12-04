@@ -269,3 +269,74 @@ def test_a_named_determinant_is_not_crowded_out_by_the_case_in_view(world, no_mo
     answer = ask(conn, f"What is {symbol}?", case_id=changed[0])
     assert answer.answer and answer.answer[0].source_ids == (f"determinant:{symbol}",)
     assert [b.type for b in answer.blocks] == ["determinant"]
+
+
+# ---------- meanings, isolates and questions with no topic ----------
+
+def test_a_question_that_asks_what_a_word_means_is_answered_from_the_glossary_without_a_model(world):
+    conn, changed = world
+    model = Answering(lambda sent, msgs: [])
+    for case_id in (None, changed[0]):
+        answer = ask(conn, "what is an isolate?", case_id=case_id, rewriters=[model])
+        assert answer.mode == "template" and answer.generator == "templates"
+        assert [s.source_ids for s in answer.answer] == [("glossary:isolate",)]
+        assert answer.answer[0].text.startswith("An isolate is one bacterial sample")
+        assert answer.sources == ({"id": "glossary:isolate", "kind": "glossary", "label": "glossary: isolate",
+                                   "link": None},)
+        assert answer.blocks == ()
+    assert model.calls == 0
+
+
+def test_a_single_word_asks_for_its_meaning(world, no_model):
+    conn, _ = world
+    answer = ask(conn, "isolates")
+    assert answer.answer and answer.answer[0].source_ids == ("glossary:isolate",)
+
+
+def test_which_isolate_a_case_is_about_is_answered_from_the_isolate_and_case_tables(world, no_model):
+    conn, changed = world
+    acc, antibiotic, panel = conn.execute('SELECT target_acc, antibiotic, panel_id FROM "case" WHERE case_id = %s',
+                                          (changed[0],)).fetchone()
+    answer = ask(conn, "what is the isolate for this case?", case_id=changed[0])
+    assert answer.mode == "template" and len(answer.answer) == 1
+    assert answer.answer[0].source_ids == (f"isolate:{acc}",)
+    text = answer.answer[0].text
+    assert acc in text and antibiotic in text and panel in text
+    assert answer.sources[0]["kind"] == "isolate"
+    assert answer.sources[0]["link"] == {"view": "dossier", "id": changed[0]}
+
+
+def test_the_isolate_record_is_among_a_case_s_records_and_says_only_what_is_stored(world):
+    conn, changed = world
+    gathered = gather(conn, "hello", [], changed[0])
+    record = next(r for r in gathered.records if r.kind == "isolate")
+    assert "identity" in record.topics
+    organism = conn.execute('SELECT i.scientific_name FROM "case" c JOIN isolate i USING (target_acc) '
+                            "WHERE c.case_id = %s", (changed[0],)).fetchone()[0]
+    assert (organism is None) or organism in record.text
+    assert "None" not in record.text
+
+
+def test_a_case_question_that_matches_no_topic_gets_no_dump_of_records(world, no_model):
+    conn, changed = world
+    answer = ask(conn, "Tell me a joke", case_id=changed[0])
+    assert answer.answer == () and answer.sources == () and answer.mode == "records_only"
+    assert any("matched no topic" in n for n in answer.notes)
+    assert "Why did this case change?" in answer.suggestions
+
+
+def test_a_model_is_still_asked_about_a_case_question_that_is_not_a_definition(world):
+    conn, changed = world
+    model = Answering(lambda sent, msgs: [])
+    ask(conn, "Tell me a joke", case_id=changed[0], rewriters=[model])
+    assert model.calls == 1
+
+
+def test_a_definition_is_cached_even_when_a_model_is_configured(world, client, monkeypatch):
+    conn, _ = world
+    monkeypatch.setenv("AMRTRACE_COPILOT_LOCAL_MODEL", "fake")
+    monkeypatch.setenv("AMRTRACE_COPILOT_LOCAL_URL", "http://127.0.0.1:9")
+    first = client.post("/copilot/ask", json={"question": "what is a release?"}).json()
+    second = client.post("/copilot/ask", json={"question": "what is a release?"}).json()
+    assert first["answer"][0]["source_ids"] == ["glossary:release"]
+    assert first["stored"] is True and second["cached"] is True

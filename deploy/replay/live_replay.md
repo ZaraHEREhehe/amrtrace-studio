@@ -18,6 +18,10 @@ The frozen case evidence comes from local V1 files and is held constant during r
 
 `deploy/replay/.env` is generated locally with random credentials and ignored by Git. Never commit it. The first Admin account is created separately using the password-prompting helper.
 
+## The assistant's language model (optional)
+
+The Ask AMRTrace assistant answers from stored records and fixed sentences. It needs no model. A model only rewords answers about a case, a change or a gene, and every sentence it writes must still cite stored records. The replay stack leaves it off unless `deploy/replay/.env` sets a key. To turn it on, add a line `GROQ_API_KEY=<your key>` to that file (it is ignored by Git, so the key stays on your machine), then run `deploy/replay/start.ps1` again. With a key set, the text of the stored records the answer uses is sent to Groq. Remove the line and run `start.ps1` again to turn it off. Questions that only ask what a word means, such as "what is an isolate?", are answered from a fixed glossary and never go to a model.
+
 ## Prepare and start
 
 1. Start Docker Desktop and confirm the authorized V1 data directory has the two required files above.

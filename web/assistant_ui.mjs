@@ -410,7 +410,12 @@ function renderAnswer(turn, turnIndex) {
     }
     parts.push(text);
   } else {
-    parts.push(make("p", { text: "I found nothing on that in the stored records. Ask about a case, a change, or a gene symbol." }));
+    // with a case open the question simply was not one this case can answer; the suggested questions below show what is
+    parts.push(make("p", {
+      text: response.case_id
+        ? "I can't answer that from this case's stored records. Try one of the suggested questions below."
+        : "I found nothing on that in the stored records. Ask about a case, a change, or a gene symbol.",
+    }));
   }
   for (const block of response.blocks ?? []) {
     const view = blockView(block);

@@ -85,6 +85,8 @@ const KIND_TEXT = {
   genotype_evidence: "Genotype row",
   review_event: "Review",
   determinant: "Determinant",
+  isolate: "Isolate",
+  glossary: "Glossary",
 };
 
 
