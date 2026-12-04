@@ -15,6 +15,10 @@ How a question is answered:
    must cite records for every sentence. A sentence is kept only when it cites records that exist, names no identifier
    or number they do not hold, and says nothing that decides, recommends or treats (the I-29 check). With no model,
    or when nothing survives, the answer is written by code from the records on the question's topic.
+   A question that only asks what a workbench word means ("what is an isolate?") is answered from the fixed glossary,
+   without a model. A question about which isolate, antibiotic or panel a case is about is answered from the isolate
+   and case tables. A question that matches no topic gets an empty answer and suggested questions, not a dump of
+   the case's records.
 3. **Blocks**: small structured pieces the page draws next to the text (the case's state transition, a change's
    transition counts, a determinant card), written by code from the same records and shown only when the answer
    cites their records.
@@ -42,6 +46,7 @@ from .chat import (
     source_id,
     source_label,
 )
+from .glossary import definition_for
 from .language_model import Rewriter, facts
 from .narrative import _allowed, assigns_state, display_name, short_id
 from .templates import words
@@ -65,6 +70,9 @@ ASSISTANT_INSTRUCTIONS = (
 
 # words that ask about the change's reach rather than the case itself
 _REACH = ("other", "only", "how many", "which cases", "affect", "else", "reach", "moved", "all cases")
+# words that ask which isolate, organism, antibiotic or panel a case is about
+_IDENTITY = ("isolate", "sample", "strain", "organism", "species", "bacteri", "antibiotic", "drug", "panel",
+             "accession", "which case", "what case")
 _CASE_ID = re.compile(r"\bCASE_[0-9a-f]{8,}\b")
 _SYMBOL = re.compile(r"\b[A-Za-z][A-Za-z0-9_()'\-]{2,30}\b")
 
@@ -150,7 +158,7 @@ def link_for(kind: str, record_id: str, case_id: Optional[str]) -> Optional[dict
         return {"view": "review-queue", "id": None}
     if kind == "dependency" and case_id:
         return {"view": "dependencies", "id": case_id}
-    if case_id and kind in ("case", "case_state", "ast_evidence", "genotype_evidence"):
+    if case_id and kind in ("case", "case_state", "ast_evidence", "genotype_evidence", "isolate"):
         return {"view": "dossier", "id": case_id}
     return None
 
@@ -172,6 +180,27 @@ def _case_records(conn, case_id: str) -> tuple[Optional[int], list[Record]]:
                       link_for(kinds[sid].kind, kinds[sid].id, case_id), frozenset(topics[sid] | {"case"}))
                for sid in texts]
     return state_id, records
+
+
+def identity_record(conn, case_id: str) -> Optional[Record]:
+    """Which isolate, organism, antibiotic and panel a case is about, from the isolate and case tables."""
+    row = conn.execute(
+        'SELECT c.target_acc, c.antibiotic, c.panel_id, i.scientific_name, i.taxgroup_name, i.isolation_source, '
+        'i.host, i.geo_loc_name, i.collection_date FROM "case" c JOIN isolate i ON i.target_acc = c.target_acc '
+        "WHERE c.case_id = %s", (case_id,)).fetchone()
+    if row is None:
+        return None
+    accession, antibiotic, panel, organism, group, source, host, place, collected = row
+    text = [f"This case is isolate {accession} tested against {antibiotic}, in panel {panel}."]
+    if organism or group:
+        text.append(f"The isolate is {organism or group}.")
+    found = [f"from {source}" if source else "", f"host {host}" if host else "", f"in {place}" if place else "",
+             f"collected {collected}" if collected else ""]
+    found = [part for part in found if part]
+    if found:
+        text.append(f"It is recorded as {', '.join(found)}.")
+    return Record(f"isolate:{accession}", "isolate", f"isolate {accession}", " ".join(text),
+                  link_for("isolate", accession, case_id), frozenset({"identity", "isolate", "case"}))
 
 
 def _transition_block(conn, case_id: str) -> Optional[Block]:
@@ -302,7 +331,8 @@ def gather(conn, question: str, history: Sequence[Turn], case_id: Optional[str] 
         sid, found = _case_records(conn, case)
         if i == 0:
             state_id = sid
-        records += found
+        who = identity_record(conn, case)
+        records += ([who] if who else []) + found
         block = _transition_block(conn, case)
         if block:
             blocks.append(block)
@@ -321,6 +351,10 @@ def gather(conn, question: str, history: Sequence[Turn], case_id: Optional[str] 
     for record, block in determinant_records(conn, question):
         records.append(record)
         blocks.append(block)
+    meaning = definition_for(question)
+    if meaning:
+        records.append(Record(f"glossary:{meaning.key}", "glossary", f"glossary: {meaning.key}", meaning.text, None,
+                              frozenset({"glossary"})))
     unique: dict[str, Record] = {}
     for record in records:
         seen = unique.get(record.id)
@@ -333,7 +367,7 @@ def gather(conn, question: str, history: Sequence[Turn], case_id: Optional[str] 
             unique[record.id] = Record(seen.id, seen.kind, seen.label, text, seen.link or record.link,
                                        seen.topics | record.topics)
     # what the question names (determinants, changes) comes first, so a case with many records cannot crowd it out
-    ordered = sorted(unique.values(), key=lambda r: 0 if r.kind in ("determinant", "change_event") else 1)
+    ordered = sorted(unique.values(), key=lambda r: 0 if r.kind in ("determinant", "change_event", "glossary") else 1)
     return Gathered(cases[0] if cases else None, state_id, ordered[:MAX_RECORDS], blocks, changes)
 
 
@@ -394,19 +428,26 @@ def _by_code(question: str, gathered: Gathered, conn, rewriters_used: bool) -> t
     notes: list[str] = []
     text = question.lower()
     reach = any(cue in text for cue in _REACH)
+    glossary = [r for r in gathered.records if r.kind == "glossary"]
+    if glossary:
+        return [Sentence(r.text, (r.id,)) for r in glossary[:1]], MODE_TEMPLATE, notes
     determinants = [r for r in gathered.records if r.kind == "determinant"]
     changes = [r for r in gathered.records if r.kind == "change_event" and "reach" in r.topics]
     if determinants and not (reach and changes):
         return [Sentence(r.text, (r.id,)) for r in determinants], MODE_TEMPLATE, notes
     if reach and changes:
         return [Sentence(_first_sentences(r.text, 4), (r.id,)) for r in changes[:1]], MODE_TEMPLATE, notes
+    identity = [r for r in gathered.records if "identity" in r.topics][:1]
+    if identity and any(cue in text for cue in _IDENTITY):
+        return [Sentence(r.text, (r.id,)) for r in identity], MODE_TEMPLATE, notes
     if gathered.case_id:
         answer = answer_question(conn, gathered.case_id, question, ())
-        sentences = [Sentence(s.text, s.source_ids) for s in answer.answer]
-        notes += list(answer.notes)
         if answer.mode == MODE_RECORDS_ONLY:
-            return sentences[:MAX_SENTENCES], MODE_RECORDS_ONLY, notes
-        return sentences, MODE_TEMPLATE, notes
+            # no topic matched: say so, and do not print the case's records as if they answered the question
+            notes.append("the question matched no topic this workbench can answer about the case in view")
+            return [], MODE_RECORDS_ONLY, notes
+        notes += list(answer.notes)
+        return [Sentence(s.text, s.source_ids) for s in answer.answer], MODE_TEMPLATE, notes
     if changes:
         return [Sentence(_first_sentences(r.text, 4), (r.id,)) for r in changes[:1]], MODE_TEMPLATE, notes
     notes.append("the question names no case, change or determinant this workbench holds"
@@ -454,7 +495,8 @@ def ask(conn, question: str, history: Sequence[Turn] = (), *, case_id: Optional[
     records = {r.id: r for r in gathered.records}
     notes: list[str] = []
     sentences, generator = (None, None)
-    if rewriters and gathered.records:
+    defined = any(r.kind == "glossary" for r in gathered.records)
+    if rewriters and gathered.records and not defined:
         sentences, generator = _ask_model(question, history, gathered, rewriters, notes)
     if sentences:
         mode = _mode_of(generator)

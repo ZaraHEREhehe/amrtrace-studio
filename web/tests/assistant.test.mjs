@@ -91,6 +91,19 @@ test("each sentence cites its sources by number, and each source opens its page"
 });
 
 
+test("an isolate record opens the case dossier, and a glossary entry has no page to open", () => {
+  const rows = sourceRows({
+    sources: [
+      { id: "isolate:PDT1", kind: "isolate", label: "isolate PDT1", link: { view: "dossier", id: CASE } },
+      { id: "glossary:isolate", kind: "glossary", label: "glossary: isolate", link: null },
+    ],
+  });
+  assert.deepEqual(rows.map((row) => row.kind), ["Isolate", "Glossary"]);
+  assert.equal(rows[0].link.href, `#/dossier/${CASE}`);
+  assert.equal(rows[1].link, null);
+});
+
+
 test("blocks are laid out from the server's records", () => {
   const transition = blockView({
     type: "transition", title: "Case X", source_ids: [],

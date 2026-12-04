@@ -186,7 +186,8 @@ def ask_amrtrace(
     except ValueError as exc:
         raise ApiError(422, "invalid_question", str(exc), {"case_id": case_id}) from exc
     body = answer.as_dict()
-    if rewriters and answer.generator in ("templates", "records") and gathered.records:
+    defined = any(r.kind == "glossary" for r in gathered.records)
+    if rewriters and answer.generator in ("templates", "records") and gathered.records and not defined:
         # a configured model failed this time: answer from the code but do not keep it, so asking again retries
         return _answer_view(body, key, cached_hit=False, stored=False)
     remember(conn, key, KIND_ANSWER, case_id=answer.case_id, state_id=answer.state_id, generator=answer.generator,
