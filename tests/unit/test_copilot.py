@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from amrtrace.copilot import CopilotSummary, HostedRewriter, LocalRewriter, Sentence, SourceRef, keeps_facts, reword
-from amrtrace.copilot import language_model, rewriters_from_env
+from amrtrace.copilot import language_model, provider_from_env, rewriters_from_env
 from amrtrace.copilot.templates import verbatim, words
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "amrtrace"
@@ -85,12 +85,32 @@ def test_a_failing_model_falls_back_to_the_next_one_then_to_templates():
     assert len(fallback.notes) == 2
 
 
-def test_models_are_configured_from_the_environment_local_first():
+def test_models_are_configured_from_the_environment_groq_first():
     assert rewriters_from_env({}) == []
-    found = rewriters_from_env({"GROQ_API_KEY": "k", "AMRTRACE_COPILOT_LOCAL_MODEL": "llama3.2"})
-    assert [r.name for r in found] == ["local:llama3.2", "hosted:openai/gpt-oss-20b"]
+    both = {"GROQ_API_KEY": "k", "AMRTRACE_COPILOT_LOCAL_MODEL": "llama3.2"}
+    found = rewriters_from_env(both)
+    assert [r.name for r in found] == ["hosted:openai/gpt-oss-20b", "local:llama3.2"]
     chosen = rewriters_from_env({"GROQ_API_KEY": "k", "AMRTRACE_COPILOT_HOSTED_MODEL": "qwen/qwen3.8-27b"})
     assert [r.name for r in chosen] == ["hosted:qwen/qwen3.8-27b"]
+    # without a key, a local model still answers on its own
+    assert [r.name for r in rewriters_from_env({"AMRTRACE_COPILOT_LOCAL_MODEL": "llama3.2"})] == ["local:llama3.2"]
+    # blank values from compose (${VAR:-}) or a stray space count as not set
+    assert rewriters_from_env({"GROQ_API_KEY": " ", "AMRTRACE_COPILOT_LOCAL_MODEL": "", "AMRTRACE_COPILOT_PROVIDER": ""}) == []
+
+
+def test_the_provider_setting_picks_which_model_is_asked_first():
+    both = {"GROQ_API_KEY": "k", "AMRTRACE_COPILOT_LOCAL_MODEL": "llama3.2"}
+    assert provider_from_env({}) == "groq"
+    for value in ("groq", "GROQ", "hosted", " groq "):
+        assert [r.name for r in rewriters_from_env({**both, "AMRTRACE_COPILOT_PROVIDER": value})] == [
+            "hosted:openai/gpt-oss-20b", "local:llama3.2"]
+    for value in ("ollama", "local"):
+        assert [r.name for r in rewriters_from_env({**both, "AMRTRACE_COPILOT_PROVIDER": value})] == [
+            "local:llama3.2", "hosted:openai/gpt-oss-20b"]
+    for value in ("templates", "none", "off"):
+        assert rewriters_from_env({**both, "AMRTRACE_COPILOT_PROVIDER": value}) == []
+    # a name we do not know keeps the default rather than switching the model off
+    assert provider_from_env({"AMRTRACE_COPILOT_PROVIDER": "gpt"}) == "groq"
 
 
 def test_both_model_clients_read_the_sentences_from_their_answers(monkeypatch):

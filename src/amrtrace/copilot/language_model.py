@@ -1,4 +1,4 @@
-"""The optional language-model layer of the Review Copilot (task I-19, D-27).
+"""The language-model layer of the Review Copilot (task I-19, D-27).
 
 Templates always come first. A language model may only reword them, sentence by sentence: it gets the template
 sentences and must return the same number, in the same order. A reworded sentence keeps the sources of its template,
@@ -6,9 +6,12 @@ and it is kept only if it carries exactly the identifiers and numbers of its tem
 is used. Any failure (no model configured, no network, a bad answer) leaves the template text, so the copilot always
 works offline.
 
-Order of preference, all optional and configured in the environment (.env, never the repository):
+Which models are asked, and in which order, is configured in the environment (.env or the server's runtime.env,
+never the repository):
+    GROQ_API_KEY                   Groq, the hosted model and the default (AMRTRACE_COPILOT_HOSTED_MODEL picks the model)
     AMRTRACE_COPILOT_LOCAL_MODEL   a local model served by Ollama (AMRTRACE_COPILOT_LOCAL_URL, default port 11434)
-    GROQ_API_KEY                   the free hosted fallback (AMRTRACE_COPILOT_HOSTED_MODEL to pick the model)
+    AMRTRACE_COPILOT_PROVIDER      which one is asked first: "groq" (the default: Groq, then Ollama if it is set),
+                                   "ollama" (Ollama, then Groq if a key is set) or "templates" (no model)
 """
 
 from __future__ import annotations
@@ -117,7 +120,7 @@ class LocalRewriter:
 
 @dataclass(frozen=True)
 class HostedRewriter:
-    """The free hosted fallback (an OpenAI-compatible API such as Groq). The key is read from the environment."""
+    """The hosted model (Groq's OpenAI-compatible API), asked first by default. The key is read from the environment."""
 
     api_key: str
     model: str = DEFAULT_HOSTED_MODEL
@@ -144,16 +147,39 @@ class HostedRewriter:
         return _sentences_from(self.chat(_messages(sentences)), len(sentences))
 
 
-def rewriters_from_env(env: Mapping[str, str] | None = None) -> list[Rewriter]:
-    """The configured models, local first; empty when none is configured (templates only)."""
+PROVIDER_GROQ = "groq"
+PROVIDER_OLLAMA = "ollama"
+PROVIDER_TEMPLATES = "templates"
+DEFAULT_PROVIDER = PROVIDER_GROQ
+_PROVIDER_NAMES = {
+    "groq": PROVIDER_GROQ, "hosted": PROVIDER_GROQ,
+    "ollama": PROVIDER_OLLAMA, "local": PROVIDER_OLLAMA,
+    "templates": PROVIDER_TEMPLATES, "none": PROVIDER_TEMPLATES, "off": PROVIDER_TEMPLATES,
+}
+
+
+def provider_from_env(env: Mapping[str, str] | None = None) -> str:
+    """The provider asked first: AMRTRACE_COPILOT_PROVIDER, Groq when it is empty or not a known name."""
     env = os.environ if env is None else env
-    found: list[Rewriter] = []
-    if env.get("AMRTRACE_COPILOT_LOCAL_MODEL"):
-        found.append(LocalRewriter(env["AMRTRACE_COPILOT_LOCAL_MODEL"],
-                                   env.get("AMRTRACE_COPILOT_LOCAL_URL") or DEFAULT_LOCAL_URL))
-    if env.get("GROQ_API_KEY"):
-        found.append(HostedRewriter(env["GROQ_API_KEY"], env.get("AMRTRACE_COPILOT_HOSTED_MODEL") or DEFAULT_HOSTED_MODEL))
-    return found
+    return _PROVIDER_NAMES.get((env.get("AMRTRACE_COPILOT_PROVIDER") or "").strip().lower(), DEFAULT_PROVIDER)
+
+
+def rewriters_from_env(env: Mapping[str, str] | None = None) -> list[Rewriter]:
+    """The configured models in the order they are asked: Groq first by default; empty means templates only."""
+    env = os.environ if env is None else env
+    provider = provider_from_env(env)
+    if provider == PROVIDER_TEMPLATES:
+        return []
+    hosted: list[Rewriter] = []
+    local: list[Rewriter] = []
+    api_key = (env.get("GROQ_API_KEY") or "").strip()
+    if api_key:
+        hosted.append(HostedRewriter(api_key, (env.get("AMRTRACE_COPILOT_HOSTED_MODEL") or "").strip()
+                                     or DEFAULT_HOSTED_MODEL))
+    if (env.get("AMRTRACE_COPILOT_LOCAL_MODEL") or "").strip():
+        local.append(LocalRewriter(env["AMRTRACE_COPILOT_LOCAL_MODEL"].strip(),
+                                   (env.get("AMRTRACE_COPILOT_LOCAL_URL") or "").strip() or DEFAULT_LOCAL_URL))
+    return local + hosted if provider == PROVIDER_OLLAMA else hosted + local
 
 
 def reword(summary: CopilotSummary, rewriters: Sequence[Rewriter]) -> CopilotSummary:

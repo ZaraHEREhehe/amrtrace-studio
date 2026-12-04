@@ -38,7 +38,15 @@ from .narrative import (
     summary_inputs,
     with_narrative,
 )
-from .language_model import HostedRewriter, LocalRewriter, Rewriter, keeps_facts, reword, rewriters_from_env
+from .language_model import (
+    HostedRewriter,
+    LocalRewriter,
+    Rewriter,
+    keeps_facts,
+    provider_from_env,
+    reword,
+    rewriters_from_env,
+)
 from .sources import SourceRef, source_exists
 from .store import StoredSummary, latest_summary, store_summary
 from .templates import TEMPLATE_VERSION, CopilotSummary, Sentence, build_summary, summary_from_diff
@@ -56,5 +64,5 @@ __all__ = [
     "GENERATED_LABEL", "TEMPLATE_VERSION", "ChatAnswer", "CopilotSummary", "SavedAnswer", "answer_question",
     "retrieve", "save_answer", "HostedRewriter", "LocalRewriter", "Rewriter",
     "Sentence", "SourceRef", "StoredSummary", "build_summary", "keeps_facts", "latest_summary", "reword",
-    "rewriters_from_env", "source_exists", "store_summary", "summary_from_diff",
+    "provider_from_env", "rewriters_from_env", "source_exists", "store_summary", "summary_from_diff",
 ]
