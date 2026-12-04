@@ -42,6 +42,8 @@ sudo docker compose --env-file /opt/amrtrace-studio/image.env -f /opt/amrtrace-s
 sudo docker compose --env-file /opt/amrtrace-studio/image.env -f /opt/amrtrace-studio/compose.ghcr.yml exec -T api python -c "from amrtrace.copilot import provider_from_env, rewriters_from_env; print(provider_from_env(), [r.name for r in rewriters_from_env()])"
 ```
 
+**Groq refuses this VM's region.** From Azure East Asia (Hong Kong) Groq answers `HTTP 403 Forbidden` even with a valid key that works from Pakistan (checked 2026-12-04). The calls therefore go through a relay in a US region: `deploy/groq-relay` (a free Vercel Function, holds no key). Add a second line to `runtime.env`, `AMRTRACE_COPILOT_HOSTED_URL=` followed by the relay's address and `/api`, again without quotes, and recreate the API as above.
+
 The second command prints the models in the order they are asked (never the key), for example `groq ['hosted:openai/gpt-oss-20b']`. An empty list means the key did not reach the container.
 
 Install the poller and rollback helper as root-owned mode-0750 files, install the systemd units and enable the timer **only after** validating current app health and saving a verified `main.baseline` / last-good image. Set up Caddy separately with HTTP 80/HTTPS 443, secure authentication, persistent /data and /config, and configure Azure NSG inbound rules. A fresh install is not yet fully scripted end-to-end.

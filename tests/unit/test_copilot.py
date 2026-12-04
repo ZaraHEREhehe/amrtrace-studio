@@ -192,3 +192,17 @@ def test_only_the_copilot_routes_use_the_copilot_in_the_api():
                    if any(n.startswith("amrtrace.copilot") or n == "copilot" for n in _imports(p))
                    or "from .copilot import" in p.read_text(encoding="utf-8"))
     assert users == ["copilot.py", "main.py"]
+
+
+def test_the_hosted_address_can_point_at_a_relay():
+    assert language_model.hosted_url(None) == "https://api.groq.com/openai/v1/chat/completions"
+    assert language_model.hosted_url("  ") == "https://api.groq.com/openai/v1/chat/completions"
+    assert language_model.hosted_url("https://relay.example/api/") == "https://relay.example/api/openai/v1/chat/completions"
+    full = "https://relay.example/api/openai/v1/chat/completions"
+    assert language_model.hosted_url(full) == full
+    [model] = rewriters_from_env({"GROQ_API_KEY": "k", "AMRTRACE_COPILOT_HOSTED_URL": "https://relay.example/api"})
+    assert model.url == "https://relay.example/api/openai/v1/chat/completions"
+    # the address does not change the model's name, so the copilot cache stays valid
+    assert model.name == "hosted:openai/gpt-oss-20b"
+    [default] = rewriters_from_env({"GROQ_API_KEY": "k"})
+    assert default.url == "https://api.groq.com/openai/v1/chat/completions"
